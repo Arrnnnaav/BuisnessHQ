@@ -1,0 +1,27 @@
+{
+  "id": "home-services",
+  "name": "Home Services",
+  "version": "1.0.0",
+  "kind": "onboarding",
+  "industry": "Home services",
+  "goals": [
+    "Increase local enquiries",
+    "Improve appointment follow-up"
+  ],
+  "checklist": [
+    "Verify service areas and opening hours",
+    "Document callout and estimate policies",
+    "Confirm qualifications and photo permissions"
+  ],
+  "templates": [
+    {
+      "title": "Prepare a site visit",
+      "detail": "Confirm address, access, requested service and appointment time with the customer."
+    },
+    {
+      "title": "Prepare a work estimate",
+      "detail": "Record scope, materials, exclusions and approved pricing before sending."
+    }
+  ],
+  "externalEffects": false
+}

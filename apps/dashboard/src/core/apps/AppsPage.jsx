@@ -19,14 +19,18 @@ function HealthTag({ health }) {
 }
 
 export function AppsPage({ navigation }) {
-  const [apps, setApps] = useState([]);
+  const [apps, setApps] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    try { setApps(await api.apps()); setError(null); }
-    catch (cause) { setError(cause); }
+    try {
+      const result = await api.apps();
+      if (!Array.isArray(result) || !result.every((app) => app && typeof app.id === "string" && typeof app.name === "string" && typeof app.installed === "boolean" && typeof app.state === "string" && Array.isArray(app.dependencies))) throw new Error("App status was incomplete. Try again.");
+      setApps(result); setError(null);
+    }
+    catch (cause) { setApps(null); setError(cause); }
     finally { setLoading(false); }
   }, []);
 
@@ -40,11 +44,17 @@ export function AppsPage({ navigation }) {
     // The sidebar is driven by the same server state, so it has to be refetched too —
     // otherwise Growth Apps keeps showing the list from before the install.
     try { await action(); await reload(); await navigation?.reload(); }
-    catch (cause) { setError(cause); }
+    catch (cause) {
+      if (!cause.status || cause.status === 408 || cause.status >= 500) {
+        await reload(); await navigation?.reload();
+        setError(new Error("We could not confirm the app change. Check the current status before trying again."));
+      } else setError(cause);
+    }
     finally { setBusy(null); }
   };
 
   if (loading) return <p className="notice">Loading your apps…</p>;
+  if (!apps) return <div className="empty-state" role="alert"><h2>App status unavailable</h2><p>{error?.message || "Try again to load your apps."}</p><button type="button" className="btn btn-primary" onClick={() => { setLoading(true); reload(); }}>Retry app status</button></div>;
 
   const installed = apps.filter((app) => app.installed);
   const available = apps.filter((app) => !app.installed);

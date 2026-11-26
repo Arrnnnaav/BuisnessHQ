@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+test("experimental task API requires reviewed transfers and converges two isolated workspaces", async () => {
+  const root = await mkdtemp(join(tmpdir(), "businessos-task-api-")), aRoot = join(root, "a"), bRoot = join(root, "b"), children = new Set();
+  async function start(dataRoot, enabled, desktop = true) {
+    const child = spawn(process.execPath, ["apps/server.mjs"], { env: { ...process.env, BUSINESSOS_DATA_ROOT: dataRoot, BUSINESSOS_STORAGE: "json", BUSINESSOS_DESKTOP_MODE: desktop ? "1" : "0", BUSINESSOS_EXPERIMENTAL_TASK_SYNC: enabled ? "1" : "0", HOST: "127.0.0.1", PORT: "0" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    children.add(child);
+    const origin = await new Promise((resolve, reject) => {
+      let output = ""; const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 15000);
+      child.stderr.on("data", (chunk) => { output += chunk; });
+      child.stdout.on("data", (chunk) => { output += chunk; const url = output.match(/BusinessOS dashboard: (http:\/\/127\.0\.0\.1:\d+)/)?.[1]; if (url) { clearTimeout(timer); resolve(url); } });
+      child.once("error", reject); child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`Server exited: ${code}`)); });
+    });
+    return { child, origin };
+  }
+  async function stop(child) {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((resolve, reject) => { const timer = setTimeout(() => { child.kill(); reject(new Error("Server did not stop")); }, 10000); child.once("exit", () => { clearTimeout(timer); resolve(); }); child.send({ type: "businessos.shutdown" }); });
+    children.delete(child);
+  }
+  const post = (origin, path, input, token) => fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(input), signal: AbortSignal.timeout(10000) });
+  const ok = async (response) => { const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value; };
+  try {
+    // Desktop mode allows one owner; create both tenants in server mode first.
+    let a = await start(aRoot, false, false);
+    const registration = await post(a.origin, "/api/auth/register", { name: "Owner", email: "task-sync@example.test", password: "synthetic-password-123" });
+    assert.equal(registration.status, 201); const token = (await registration.json()).session.token;
+    const otherRegistration = await post(a.origin, "/api/auth/register", { name: "Other", email: "other-task-sync@example.test", password: "synthetic-password-123" });
+    assert.equal(otherRegistration.status, 201); const otherToken = (await otherRegistration.json()).session.token;
+    await stop(a.child); a = await start(aRoot, false);
+    assert.equal((await fetch(`${a.origin}/api/task-sync/status`, { headers: { authorization: `Bearer ${token}` } })).status, 404);
+    assert.equal((await post(a.origin, "/api/task-sync/request", { peerId: "a" }, token)).status, 404);
+    await stop(a.child); await cp(aRoot, bRoot, { recursive: true });
+    a = await start(aRoot, true); let b = await start(bRoot, true);
+    assert.equal((await post(a.origin, "/api/task-sync/request", { peerId: "a" })).status, 401);
+    const concurrentRequests = await Promise.all([post(b.origin, "/api/task-sync/request", { peerId: "a" }, token), post(b.origin, "/api/task-sync/request", { peerId: "a" }, token)]);
+    assert.deepEqual(concurrentRequests.map((response) => response.status).sort(), [200, 400], "concurrent requests must not replace a pending challenge");
+    const request = await concurrentRequests.find((response) => response.status === 200).json();
+    assert.equal((await post(b.origin, "/api/task-sync/request", { peerId: "different" }, token)).status, 400, "a pending request cannot be silently replaced");
+    assert.equal((await ok(await post(b.origin, "/api/task-sync/request", { peerId: "a", retry: true }, token))).transfer, request.transfer);
+    assert.equal((await fetch(`${b.origin}/api/task-sync/request`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, origin: "https://attacker.example" }, body: "{}" })).status, 403);
+    assert.equal((await ok(await post(a.origin, "/api/task-sync/inspect", { deviceId: "a", transfer: request.transfer }, token))).baseMatches, true);
+    const invitation = await ok(await post(a.origin, "/api/task-sync/invite", { deviceId: "a", transfer: request.transfer, password: "synthetic pairing password" }, token));
+    assert.equal((await post(a.origin, "/api/task-sync/code", { peerId: request.deviceId }, otherToken)).status, 400, "another owner cannot access this pairing");
+    await ok(await post(b.origin, "/api/task-sync/accept", { transfer: invitation.transfer, password: "synthetic pairing password" }, token));
+    const left = request.deviceId, codeA = await ok(await post(a.origin, "/api/task-sync/code", { peerId: left }, token)), codeB = await ok(await post(b.origin, "/api/task-sync/code", { peerId: "a" }, token));
+    assert.equal(codeA.code, codeB.code);
+    assert.equal((await post(a.origin, "/api/task-sync/send", { peerId: left }, token)).status, 400);
+    assert.equal((await post(a.origin, "/api/task-sync/confirm", { peerId: left, code: "0000-0000-0000" }, token)).status, 400);
+    await ok(await post(a.origin, "/api/task-sync/confirm", { peerId: left, code: codeB.code }, token));
+    await ok(await post(b.origin, "/api/task-sync/confirm", { peerId: "a", code: codeA.code }, token));
+    assert.equal((await post(a.origin, "/api/tasks", { title: "Private task from A", detail: "x".repeat(870_000) }, token)).status, 201);
+    const concurrentSends = await Promise.all([post(a.origin, "/api/task-sync/send", { peerId: left }, token), post(a.origin, "/api/task-sync/send", { peerId: left }, token)]);
+    assert.deepEqual(concurrentSends.map((response) => response.status).sort(), [200, 400], "concurrent exports must not replace the saved transfer");
+    const fromA = await concurrentSends.find((response) => response.status === 200).json(), fromB = await ok(await post(b.origin, "/api/task-sync/send", { peerId: "a" }, token));
+    assert.equal((await ok(await post(a.origin, "/api/task-sync/send", { peerId: left, retry: true }, token))).transfer, fromA.transfer);
+    assert.doesNotMatch(Buffer.from(fromA.transfer, "base64").toString("utf8"), /Private task/);
+    const reviewB = await ok(await post(b.origin, "/api/task-sync/review", { peerId: "a", mode: "first", transfer: fromA.transfer }, token));
+    const reviewA = await ok(await post(a.origin, "/api/task-sync/review", { peerId: left, mode: "first", transfer: fromB.transfer }, token));
+    assert.equal(Object.hasOwn(reviewB, "expectedLocal"), false, "the browser need not carry a duplicate local snapshot");
+    const applyB = { peerId: "a", mode: "first", transfer: fromA.transfer, resolution: reviewB.resolution, reviewToken: reviewB.reviewToken };
+    assert.equal((await post(b.origin, "/api/task-sync/receive", { ...applyB, reviewToken: "wrong" }, token)).status, 400);
+    const added = await post(b.origin, "/api/tasks", { title: "Changed after review" }, token); assert.equal(added.status, 201); const later = await added.json();
+    const stale = await post(b.origin, "/api/task-sync/receive", applyB, token); assert.equal(stale.status, 400); assert.equal((await stale.json()).code, "SYNC_STALE");
+    assert.equal((await fetch(`${b.origin}/api/tasks/${later.id}`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status, 200);
+    await ok(await post(b.origin, "/api/task-sync/receive", applyB, token));
+    assert.equal((await ok(await post(b.origin, "/api/task-sync/receive", applyB, token))).alreadyApplied, true);
+    assert.equal((await post(b.origin, "/api/task-sync/receive", { ...applyB, reviewToken: "0".repeat(64) }, token)).status, 400);
+    const extraResponse = await post(b.origin, "/api/tasks", { title: "Work after apply" }, token); assert.equal(extraResponse.status, 201); const extra = await extraResponse.json();
+    assert.equal((await ok(await post(b.origin, "/api/task-sync/receive", applyB, token))).alreadyApplied, true);
+    const tasksAfterRetry = await (await fetch(`${b.origin}/api/tasks`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.ok(tasksAfterRetry.some((item) => item.id === extra.id), "retry must preserve later edits");
+    assert.equal((await fetch(`${b.origin}/api/tasks/${extra.id}`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status, 200);
+    await stop(b.child); b = await start(bRoot, true);
+    assert.equal((await ok(await post(b.origin, "/api/task-sync/receive", applyB, token))).alreadyApplied, true, "reviewed retry survives restart");
+    await ok(await post(a.origin, "/api/task-sync/receive", { peerId: left, mode: "first", transfer: fromB.transfer, resolution: reviewA.resolution, reviewToken: reviewA.reviewToken }, token));
+    const reconcile = await ok(await post(b.origin, "/api/task-sync/send", { peerId: "a", reconcile: true }, token));
+    const reconciledReview = await ok(await post(a.origin, "/api/task-sync/review", { peerId: left, mode: "reconcile", transfer: reconcile.transfer }, token));
+    const reconcileApply = { peerId: left, mode: "reconcile", transfer: reconcile.transfer, resolution: reconciledReview.resolution, reviewToken: reconciledReview.reviewToken };
+    const localTasks = await (await fetch(`${a.origin}/api/tasks`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.ok(Buffer.byteLength(JSON.stringify({ ...reconcileApply, expectedLocal: localTasks })) > 2_000_000, "the previous combined request exceeds the server limit");
+    assert.ok(Buffer.byteLength(JSON.stringify(reconcileApply)) < 2_000_000, "the reviewed apply now fits without a duplicate local snapshot");
+    await ok(await post(a.origin, "/api/task-sync/receive", reconcileApply, token));
+    assert.equal((await ok(await post(a.origin, "/api/task-sync/receive", reconcileApply, token))).alreadyApplied, true);
+    const proofA = await ok(await post(a.origin, "/api/task-sync/checkpoint", { peerId: left }, token)), proofB = await ok(await post(b.origin, "/api/task-sync/checkpoint", { peerId: "a" }, token));
+    await ok(await post(a.origin, "/api/task-sync/commit", { peerId: left, transfer: proofB.transfer }, token));
+    await ok(await post(b.origin, "/api/task-sync/commit", { peerId: "a", transfer: proofA.transfer }, token));
+    await stop(a.child); a = await start(aRoot, true);
+    const checkpointRetry = await ok(await post(a.origin, "/api/task-sync/commit", { peerId: left, transfer: proofB.transfer }, token));
+    assert.equal(checkpointRetry.alreadyApplied, true, "a lost checkpoint response can be retried after restart");
+    assert.equal(checkpointRetry.epoch, 1);
+    assert.equal((await ok(await post(a.origin, "/api/task-sync/checkpoint", { peerId: left, retry: true }, token))).transfer, proofA.transfer, "the peer can recover the exact previous checkpoint");
+    const alteredProof = JSON.parse(Buffer.from(proofB.transfer, "base64").toString("utf8"));
+    alteredProof.message.mac = "0".repeat(64);
+    assert.equal((await post(a.origin, "/api/task-sync/commit", { peerId: left, transfer: Buffer.from(JSON.stringify(alteredProof)).toString("base64") }, token)).status, 400, "a changed checkpoint cannot use the retry path");
+    const status = await (await fetch(`${b.origin}/api/task-sync/status`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal(status.pairs[0].epoch, 1); assert.doesNotMatch(JSON.stringify(status), /Private task|fingerprint|keyRef|challenge/i);
+    const activity = await (await fetch(`${a.origin}/api/state`, { headers: { authorization: `Bearer ${token}` } })).json();
+    const events = activity.audit.filter((entry) => entry.action.startsWith("task-sync."));
+    assert.ok(events.some((entry) => entry.action === "task-sync.pairing-failed"));
+    assert.ok(events.some((entry) => entry.action === "task-sync.exchange-failed"));
+    assert.ok(events.some((entry) => entry.action === "task-sync.receive"));
+    assert.doesNotMatch(JSON.stringify(events), /Private task|synthetic pairing|reviewToken|transfer|fingerprint/i);
+    await stop(a.child); await stop(b.child);
+    const hosted = await start(aRoot, true, false);
+    assert.equal((await post(hosted.origin, "/api/task-sync/request", { peerId: "a" }, token)).status, 404);
+  } finally { await Promise.all([...children].map(stop)); await rm(root, { recursive: true, force: true }); }
+});

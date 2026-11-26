@@ -2,17 +2,21 @@
   "name": "business-os",
   "version": "0.1.0",
   "description": "AI Business Operating System - A local-first AI operating layer for small businesses",
-  "main": "index.js",
+  "main": "apps/desktop/main.cjs",
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"pnpm:dev:desktop\" \"pnpm:dev:dashboard\"",
-    "dev:desktop": "cd apps/desktop && pnpm dev",
+    "dev": "concurrently \"npm:start\" \"npm:dev:dashboard\"",
+    "dev:desktop": "npm run build:dashboard && electron .",
     "operator": "node operator/server.mjs",
     "dev:dashboard": "npm --prefix apps/dashboard run dev",
     "build": "npm run build:dashboard",
-    "build:desktop": "node -e \"console.log('Desktop packaging is not implemented; use the dashboard PWA. See apps/desktop/README.md.')\"",
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "test:desktop": "node --test apps/desktop/server-lifecycle.test.mjs apps/desktop/backup-flow.test.mjs apps/desktop/restore-flow.test.mjs tests/desktop-build-stability.test.mjs && node tests/desktop-release.selftest.mjs",
+    "test:customer-sync": "node --test tests/sync-customer-preview.test.mjs tests/sync-customer-review.test.mjs tests/sync-customer-envelope.test.mjs tests/sync-customer-hash.test.mjs tests/sync-customer-packet-review.test.mjs tests/sync-customer-workspace-check.test.mjs tests/sync-customer-record-validation.test.mjs tests/sync-customer-receive.test.mjs tests/sync-customer-pair-key.test.mjs tests/sync-customer-challenge.test.mjs tests/sync-customer-invitation.test.mjs tests/sync-customer-pair-file.test.mjs",
+    "test:desktop:core": "node --test --test-concurrency=1 tests/research-prospect.test.mjs tests/appointment-time.test.mjs tests/appointment-profile-api.test.mjs tests/follow-up-date.test.mjs tests/research-search-api.test.mjs tests/finder-report.test.mjs tests/agent-reach-search.test.mjs tests/maps-csv.test.mjs tests/support-diagnostics.test.mjs tests/audit-log.test.mjs tests/sync-record-merge.test.mjs tests/sync-task-store.test.mjs tests/sync-snapshot-envelope.test.mjs tests/sync-snapshot-hash.test.mjs tests/sync-pair-key-store.test.mjs tests/sync-pair-invitation.test.mjs tests/sync-pair-challenge.test.mjs tests/sync-pair-file-workflow.test.mjs tests/task-sync-api.test.mjs tests/sync-two-device.test.mjs tests/sync-checkpoint-proof.test.mjs tests/sync-file-transfer.test.mjs tests/migration-preflight.test.mjs tests/scout-report.test.mjs tests/yc-report.test.mjs tests/printable-quote.test.mjs",
+    "test:desktop:package": "node scripts/desktop-package-smoke.mjs",
     "build:dashboard": "npm --prefix apps/dashboard run build",
-    "test": "node tests/runtime.selftest.mjs && node tests/navigation.selftest.mjs && node tests/plugin-lifecycle.selftest.mjs && node tests/guide.selftest.mjs && node tests/agent-planner.selftest.mjs && node tests/meta-ads-team.selftest.mjs && node tests/meta-ads-safety.selftest.mjs && node tests/control-plane.selftest.mjs && node tests/catalog-workbook.selftest.mjs && node tests/package-registry.selftest.mjs && node tests/package-installations.selftest.mjs && node tests/control-plane-marketplace.selftest.mjs && node tests/pointai.selftest.mjs && node tests/pointai-setup.selftest.mjs && node tests/external-guide.selftest.mjs && node tests/marketplace.selftest.mjs && node tests/company-brain.selftest.mjs && node tests/product-harness.selftest.mjs && node tests/sandbox.selftest.mjs && node tests/pricing-agent-bridge.selftest.mjs && node tests/ai-runtime.selftest.mjs && node tests/semantic-index.selftest.mjs && node tests/seo-auditor.selftest.mjs && node tests/seo-closed-loop.selftest.mjs && node tests/seo-vertical.selftest.mjs && node tests/release-preflight.selftest.mjs",
+    "test": "node tests/runtime.selftest.mjs && node tests/navigation.selftest.mjs && node tests/plugin-lifecycle.selftest.mjs && node tests/guide.selftest.mjs && node tests/agent-planner.selftest.mjs && node tests/meta-ads-team.selftest.mjs && node tests/meta-ads-safety.selftest.mjs && node tests/control-plane.selftest.mjs && node tests/catalog-workbook.selftest.mjs && node --test tests/catalog-csv.test.mjs tests/catalog-import-review.test.mjs tests/catalog-import-api.test.mjs && node tests/package-registry.selftest.mjs && node tests/package-installations.selftest.mjs && node tests/control-plane-marketplace.selftest.mjs && node tests/pointai.selftest.mjs && node tests/pointai-setup.selftest.mjs && node tests/external-guide.selftest.mjs && node tests/marketplace.selftest.mjs && node tests/company-brain.selftest.mjs && node tests/product-harness.selftest.mjs && node tests/sandbox.selftest.mjs && node tests/pricing-agent-bridge.selftest.mjs && node tests/ai-runtime.selftest.mjs && node tests/semantic-index.selftest.mjs && node tests/seo-auditor.selftest.mjs && node tests/seo-closed-loop.selftest.mjs && node tests/seo-vertical.selftest.mjs && node tests/release-preflight.selftest.mjs && node tests/meta-ads-service.selftest.mjs && node tests/openai-ads-service.selftest.mjs && node tests/scheduler-attribution.selftest.mjs && node tests/pointai-guide.selftest.mjs && node tests/git-site-connector.selftest.mjs && node tests/seo-aeo-geo.selftest.mjs && node tests/site-publish-flow.selftest.mjs && node --test tests/runtime.test.mjs && npm run test:release-safety",
     "demo": "node apps/cli.mjs",
     "start": "node apps/server.mjs",
     "pricing:stage": "py -3.12 plugins\\pricing_agent\\scripts\\stage.py --catalog plugins\\pricing_agent\\tests\\fixtures\\staging-catalog.json",
@@ -20,11 +24,26 @@
     "release:check": "node scripts/release-preflight.mjs --target=staging",
     "release:pilot": "node scripts/release-preflight.mjs --target=pilot",
     "release:production": "node scripts/release-preflight.mjs --target=production",
+    "release:desktop": "node scripts/desktop-release-preflight.mjs",
     "test:seo:v1": "node scripts/seo-v1-smoke.mjs",
     "owner:reset": "node scripts/reset-owner.mjs",
-    "test:watch": "vitest",
+    "test:watch": "node --test --watch tests/runtime.test.mjs",
     "lint": "eslint . --ext .ts,.tsx,.js,.jsx,.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "db:migrate": "node core/storage/migrations/run.mjs",
+    "db:migrate:status": "node core/storage/migrations/run.mjs status",
+    "test:postgres": "node tests/postgres-isolation.selftest.mjs",
+    "db:seed": "node core/storage/migrations/seed.mjs",
+    "db:migrate:json": "node scripts/migrate-to-postgres.mjs",
+    "db:backup": "node core/storage/backup.mjs backup",
+    "db:backup:full": "node core/storage/backup.mjs backup:full",
+    "db:restore": "node core/storage/backup.mjs restore",
+    "db:backup:list": "node core/storage/backup.mjs list",
+    "test:release-safety": "node tests/release-safety.selftest.mjs && node tests/gbp-autopost.selftest.mjs && node tests/jev-leads.selftest.mjs && node tests/openai-ads-client.selftest.mjs && node tests/meta-oauth.selftest.mjs && node tests/harvey-import.selftest.mjs && node tests/guide-api.selftest.mjs && node tests/site-contract.selftest.mjs && npm run test:foundation",
+    "test:foundation": "node --test apps/desktop/server-lifecycle.test.mjs tests/postgres-backup-safety.test.mjs && node tests/request-body.selftest.mjs && node tests/home-metrics.selftest.mjs && node tests/home-workflows.selftest.mjs && node tests/booking-ui.selftest.mjs && node tests/workflow-procedure.selftest.mjs && node tests/workflow-history.selftest.mjs && node tests/data-root-lock.selftest.mjs && node tests/atomic-json.selftest.mjs && node tests/auth-durability.selftest.mjs && node tests/auth-attempt-limiter.selftest.mjs && node tests/vault-recovery.selftest.mjs && node tests/auth-api.selftest.mjs && node tests/operator-api.selftest.mjs && node tests/runtime-backup.selftest.mjs && node --test tests/backup-path-boundary.test.mjs tests/backup-large.test.mjs && node tests/industry-packs.selftest.mjs && node tests/customer-work.selftest.mjs && node tests/crm-replies.selftest.mjs && node tests/quote-money.selftest.mjs && node tests/workflow-durability.selftest.mjs && node tests/visibility.selftest.mjs && node --test tests/visibility-audit-api.test.mjs && node tests/task-durability.selftest.mjs && node tests/tenant-durability.selftest.mjs",
+    "data:backup": "node scripts/runtime-backup.mjs backup",
+    "data:restore": "node scripts/runtime-backup.mjs restore",
+    "site:check": "node scripts/site-contract-check.mjs"
   },
   "workspaces": [
     "apps/*",
@@ -33,14 +52,67 @@
     "integrations/*",
     "industry_packs/*"
   ],
+  "dependencies": {
+    "guarded-fetch": "0.1.6",
+    "pg": "^8.11.0",
+    "svix": "^2.8.0"
+  },
+  "overrides": {
+    "guarded-fetch": {
+      "undici": "7.30.1"
+    },
+    "minimatch@>=7 <11": "11.0.1"
+  },
   "devDependencies": {
     "concurrently": "^8.2.0",
+    "electron": "44.9.3",
+    "electron-builder": "26.15.3",
     "eslint": "^8.45.0",
-    "prettier": "^3.0.0",
-    "vitest": "^0.34.0"
+    "prettier": "^3.0.0"
+  },
+  "build": {
+    "appId": "com.businessos.desktop",
+    "productName": "BusinessOS",
+    "directories": {
+      "output": "dist-desktop"
+    },
+    "asar": true,
+    "files": [
+      "apps/desktop/**",
+      "apps/server.mjs",
+      "apps/customer-sync-api.mjs",
+      "apps/task-sync-api.mjs",
+      "apps/request-body.mjs",
+      "apps/dashboard/dist/**",
+      "apps/dashboard/public/**",
+      "core/**",
+      "control-plane/**",
+      "integrations/**",
+      "plugins/**",
+      "industry_packs/**",
+      "!**/tests/**",
+      "!plugins/pricing_agent/vendor/**",
+      "!plugins/pricing_agent/.venv/**",
+      "!**/__pycache__/**",
+      "!**/*.pyc",
+      "!**/.env",
+      "!**/.env.*",
+      "!**/.vault-key",
+      "!**/*.pfx",
+      "!**/*.p12",
+      "!**/*.pem",
+      "!**/*.key"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "apps/desktop/icon.ico"
+    },
+    "nsis": {
+      "deleteAppDataOnUninstall": false
+    }
   },
   "engines": {
-    "node": ">=18.0.0",
+    "node": ">=24.0.0",
     "pnpm": ">=8.0.0"
   }
 }

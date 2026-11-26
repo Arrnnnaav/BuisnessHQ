@@ -1,8 +1,22 @@
 node_modules/
+dist-desktop/
 
 # Runtime state for a live workspace. Contains the credential vault, its encryption key,
 # owner password hashes and tenant business data — never commit it.
-data/
+/data/
+/tasks/booking-preview-data-*/
+backups/
+*.bos
+
+# Local configuration and private signing material.
+.env
+.env.*
+!.env.example
+**/.vault-key
+*.pfx
+*.p12
+*.pem
+*.key
 
 # Python side of the pricing agent
 plugins/pricing_agent/.venv/
@@ -13,7 +27,12 @@ plugins/pricing_agent/.venv/
 
 # Disposable browser/release QA artifacts
 .playwright-cli/
-.tmp/release-ui-qa-20260912/
+/.tmp/
+/brag-output-*/
+/tasks/booking-form-preview.png
+/tasks/booking-preview.png
+/tasks/rea-*-output.json
+/tasks/rea-*.json
 
 # Vendored upstream checkout with its own .git — not a submodule
 plugins/pricing_agent/vendor

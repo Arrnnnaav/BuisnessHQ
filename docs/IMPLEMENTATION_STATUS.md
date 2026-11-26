@@ -2,9 +2,15 @@
 
 > Release truth is tracked in [RELEASE_READINESS.md](./RELEASE_READINESS.md). Marketplace entries now carry runtime readiness metadata: tested pilot/preview apps may be installed, while manifest-only roadmap entries remain visible but are server-blocked.
 
-This repository now provides a deployable local staging foundation and a complete read-only AI/SEO vertical slice. It is not yet a production release because external providers still require approved OAuth applications, customer consent, deployment infrastructure, and provider-specific write tests.
+This repository provides a local staging foundation, an AI/SEO vertical slice and a manifest-limited Git website change flow with separate PR and publish approvals. It is not a general production release. The 2026-10-11 [product review](PRODUCT_REVIEW_2026-10-11.md) and [delivery plan](SHIP_PLAN.md) distinguish implemented code, preview boundaries and remaining hosted/commercial work.
 
 ## Delivered in this repository
+
+- Customer foundation: seven onboarding packs; manual contacts/leads, projects and approved quotations; encrypted runtime backup/restore; durable Git execution claims; saved buyer questions and owner-recorded search/AI observations with context comparisons, seven-day summaries and exports. Scope and limitations are in [build progress](BUILD_PROGRESS_2026-10-12.md) and the [SEO/AI growth plan](SEO_AI_GROWTH_PLAN_2026-10-12.md). Customer decisions and visibility observations are owner records, not provider-verified events.
+- CRM adds lead sources, overdue/upcoming follow-up views, owner-logged activity history, optional Jev lead ranking, quote-to-lead linkage on recorded acceptance, and a server-to-server website enquiry endpoint. Resend can send one fixed acknowledgment, ingest signed delivery and inbound email events, and support one reviewed reply per message. WhatsApp Cloud API can receive signed text messages and send one reviewed response inside the customer service window. Owners can request an editable AI email draft. See the [CRM capability review](CRM_IMPROVEMENTS_2026-10-16.md) and [reply setup](CRM_REPLY_SETUP.md) for provider setup and remaining gaps.
+- Settings offers an owner-scoped core workspace JSON download. It includes business, customer work, SEO evidence and approvals, and excludes vault secrets/sessions and site files. It is not a complete account deletion or artifact export.
+
+- 2026-10-12 foundation hardening: atomic JSON snapshots in the foundation stores, persistent hashed owner sessions, durable logout/password-change revocation, bounded local auth attempts, a Settings password change form, sandbox/audit owner filtering and missing/corrupt vault-key guards. All 49 local selftest suites, lint and dashboard build pass; see [build progress](BUILD_PROGRESS_2026-10-12.md) for evidence and the single-process limits. Hosted identity and PostgreSQL migration remain incomplete.
 
 - Plugin manifest discovery, dependency ordering, enablement, capability registry, audit log, and policy checks.
 - GitHub marketplace registration with an explicit review state; repositories are never cloned or executed automatically.
@@ -42,8 +48,8 @@ This repository now provides a deployable local staging foundation and a complet
 - The AI Meta Ads Team is currently declarative and staging-safe: no Meta campaign, budget, creative, or client-message write is available until a reviewed adapter, OAuth connection, real-sales source, and per-client approval policy are configured.
 - Internal PointAI: "where is it" questions highlight the real control on screen. Deterministic matching first, a model only as a validated fallback, sensitive fields never read or logged, and a playbook cache that re-resolves against the live DOM instead of storing coordinates. PointAI points; it never clicks, types or submits.
 - Owner authentication, isolated company profile/catalog storage, encrypted local credential vault, provider-selection model router, and a first-run onboarding dashboard.
-- Real local Ollama chat grounded in the tenant profile, catalog, Company Brain, and semantic index; optional Gemini fallback uses one encrypted dashboard API key.
-- Qwen3 4B is the only local generative model. EmbeddingGemma is used only for semantic retrieval, and the encrypted Gemini API key is an optional non-private fallback.
+- Real local Ollama chat grounded in the tenant profile, catalog, Company Brain, and semantic index; non-private routing can use separately encrypted Gemini, NVIDIA, OpenRouter or OpenAI API keys. An explicit OpenAI mode uses the owner's separately funded API account. A failed local request may fall back only to its named provider with that provider's own key. [ChatGPT plan sharing is a separate gated integration](OPENAI_CUSTOMER_FUNDED_AI.md).
+- Qwen3 4B is the only local generative model. EmbeddingGemma is used only for semantic retrieval.
 - Docker packaging starts the dashboard, persistent storage, Ollama, Qwen3 4B, and EmbeddingGemma with one `docker compose up -d --build` command.
 - The dashboard is an installable cross-platform PWA with a standalone window, icon, and desktop shortcut.
 - A managed, staging-enabled Pricing Agent adapter for `Arrnnnaav/Pricing-Agent`, with fixture ingestion, local SQLite history, synthetic competitor observations, and approval-only recommendations.
@@ -66,7 +72,7 @@ This repository now provides a deployable local staging foundation and a complet
 
 - `npm test` runs the focused runtime, navigation, plugin-lifecycle, guide, control-plane, workbook, package, marketplace, Company Brain, workflow, sandbox, Pricing Agent, AI, semantic-index, SEO-auditor, and SEO closed-loop suites.
 - `npm start` starts the authenticated dashboard and API at `http://127.0.0.1:4173`.
-- `npm run test:e2e:demo` exercises account access, sanitized tenant setup, catalog, Company Brain, approval flow, model routing, and real Ollama generation.
+- `npm run test:e2e:demo` starts an isolated server and exercises account access, sanitized tenant setup, catalog, Company Brain, marketplace gates, customer work, quote approval and recorded AI visibility. Set `BUSINESSOS_E2E_REQUIRE_AI=1` to require a real Ollama generation call; the default reports that step as skipped.
 - `npm run pricing:stage` executes the isolated Pricing Agent staging harness without a Gemini key or external write.
 
 ## Safety boundary

@@ -12,6 +12,7 @@ assert.equal(auth.authenticate(account.session.token).email, "owner@example.com"
 
 const tenants = new TenantStore({ stateFile: join(root, "tenants.json") });
 await tenants.load();
+await tenants.updateProfile(account.user, { currency: "INR", timezone: "Asia/Kolkata", country: "India" });
 const products = parseCatalog("sku,name,category,price,cost\nBRO-100,Brochures,Print,1200,700");
 const catalog = await tenants.importCatalog(account.user, products);
 assert.equal(catalog[0].sku, "BRO-100");

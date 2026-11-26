@@ -178,7 +178,7 @@ export function GuideLauncher({ onClick, open }) {
   return (
     <button type="button" className="guide-launcher" onClick={onClick}
             aria-label={open ? "Close the Guide" : "Open the Guide"} aria-expanded={open}>
-      {open ? "×" : "?"}
+      {open ? "Close" : "Help"}
     </button>
   );
 }

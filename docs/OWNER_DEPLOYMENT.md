@@ -14,7 +14,9 @@ Open `http://localhost:4173`. The first run creates the owner account. Business 
 If an existing installation reports the wrong password, recover access without deleting company data:
 
 ```bash
-docker compose exec businessos node scripts/reset-owner.mjs --name "Company Owner" --email owner@example.com --password "use-a-new-password-12" --confirm RESET-OWNER
+read -rsp 'New password: ' BUSINESSOS_NEW_PASSWORD; echo
+printf '%s' "$BUSINESSOS_NEW_PASSWORD" | docker compose exec -T businessos node scripts/reset-owner.mjs --name "Company Owner" --email owner@example.com --password-stdin --confirm RESET-OWNER
+unset BUSINESSOS_NEW_PASSWORD
 ```
 
 Sign in with the new email and password. Do not use `docker compose down -v` unless the entire installation, including company data, is intentionally being erased.

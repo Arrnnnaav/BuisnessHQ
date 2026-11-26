@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { writeJsonAtomically } from "../storage/atomic-json.mjs";
 import { NavigationRegistry } from "../navigation/navigation-registry.mjs";
 
 // Plugin lifecycle for the apps bundled with the product (GrowthOS plan section 9 and 96).
@@ -41,7 +42,7 @@ export class PluginLifecycle {
   }
 
   async save() {
-    if (this.stateFile) await writeFile(this.stateFile, JSON.stringify([...this.installations.values()], null, 2));
+    if (this.stateFile) await writeJsonAtomically(this.stateFile, [...this.installations.values()]);
   }
 
   #manifest(pluginId) {
@@ -172,7 +173,7 @@ export class PluginLifecycle {
   // Uninstalling is two decisions: remove the app, and separately decide what happens to
   // the history it collected (plan section 90). Data deletion is recorded as its own
   // audit entry because it is the irreversible half.
-  async uninstall(tenantId, pluginId, { keepData = true } = {}) {
+  async uninstall(tenantId, pluginId, { keepData = true, deleteData } = {}) {
     const record = this.#record(tenantId, pluginId);
     if (!record) throw new Error(`${pluginId} is not installed`);
 
@@ -184,6 +185,7 @@ export class PluginLifecycle {
       throw new Error(`${this.#manifest(pluginId).name} is required by ${dependents.map((id) => this.#manifest(id).name).join(", ")}. Uninstall those first.`);
     }
 
+    if (!keepData && deleteData) await deleteData();
     this.installations.delete(key(tenantId, pluginId));
     await this.save();
     this.#syncNavigation(tenantId);

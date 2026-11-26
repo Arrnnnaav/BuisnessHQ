@@ -1,16 +1,32 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { PluginPageShell } from "../plugin-shell/PluginPageShell.jsx";
 import { api } from "../../services/api.js";
-import { SeoWorkspace } from "../seo/SeoWorkspace.jsx";
-import { CatalogWorkspace } from "../catalog/CatalogWorkspace.jsx";
-import { MetaAdsTeamWorkspace } from "../meta-ads-team/MetaAdsTeamWorkspace.jsx";
-import { PricingWorkspace } from "../pricing/PricingWorkspace.jsx";
+
+// Workspaces load on first visit so the shell does not ship every app's code up front.
+const page = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
+const SeoWorkspace = page(() => import("../seo/SeoWorkspace.jsx"), "SeoWorkspace");
+const CatalogWorkspace = page(() => import("../catalog/CatalogWorkspace.jsx"), "CatalogWorkspace");
+const MetaAdsWorkspace = page(() => import("../meta-ads-team/MetaAdsWorkspace.jsx"), "MetaAdsWorkspace");
+const OpenAIAdsWorkspace = page(() => import("../openai-ads/OpenAIAdsWorkspace.jsx"), "OpenAIAdsWorkspace");
+const PricingWorkspace = page(() => import("../pricing/PricingWorkspace.jsx"), "PricingWorkspace");
+const CustomerWorkWorkspace = page(() => import("../customer-work/CustomerWorkWorkspace.jsx"), "CustomerWorkWorkspace");
+const GoogleBusinessWorkspace = page(() => import("../google-business/GoogleBusinessWorkspace.jsx"), "GoogleBusinessWorkspace");
 
 // Resolves /apps/:pluginId against the navigation registry. Plugin-supplied page
 // components will register here; until then every installed app gets the standard shell
 // with a placeholder body, which is enough to exercise disable/uninstall.
-const PLUGIN_PAGES = { seo: SeoWorkspace, catalog: CatalogWorkspace, pricing: PricingWorkspace, "meta-ads-team": MetaAdsTeamWorkspace };
+const PLUGIN_PAGES = {
+  seo: SeoWorkspace,
+  catalog: CatalogWorkspace,
+  pricing: PricingWorkspace,
+  "meta-ads-team": MetaAdsWorkspace,
+  openai_ads: OpenAIAdsWorkspace,
+  crm: CustomerWorkWorkspace,
+  projects: CustomerWorkWorkspace,
+  quotations: CustomerWorkWorkspace,
+  google_business: GoogleBusinessWorkspace,
+};
 
 export function registerPluginPage(id, component) { PLUGIN_PAGES[id] = component; }
 
@@ -51,7 +67,7 @@ export function PluginHost({ navigation }) {
         if (await run(() => api.uninstall(plugin.id, { keepData }))) navigate("/apps");
       }}
     >
-      {Page ? <Page plugin={plugin} /> : (
+      {Page ? <Suspense fallback={<p className="notice">Loading…</p>}><Page key={plugin.id} plugin={plugin} /></Suspense> : (
         <p className="notice">
           {plugin.title} is installed and its workspace is being built. Management actions below work now.
         </p>

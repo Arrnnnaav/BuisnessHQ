@@ -1,0 +1,72 @@
+# E2E implementation tasks
+
+## 1. Atomic state snapshots
+- [x] Add a shared JSON writer with unique temporary files, serialized same-process writes, flushed contents and error cleanup.
+- [x] Route the foundation stores listed in the build progress report through it without changing file formats.
+- [x] Preserve corrupt JSON in the JSON adapter and semantic index instead of silently overwriting it.
+- [x] Verify overlapping saves, failed writes, reload and existing regressions.
+
+## 2. Durable account-scoped sessions
+Depends on 1.
+- [x] Persist only session token hashes with expiry; existing user-only auth files load unchanged.
+- [x] Login survives restart; logout and password change revoke durably.
+- [x] Password changes affect only that account; overlapping registration cannot duplicate an email.
+- [x] Validate identity/password types and lengths before password hashing.
+- [x] Verify synthetic accounts, restart, expiry, duplicate registration and HTTP logout.
+- [x] Add bounded local authentication attempt limits and Retry-After responses.
+- [x] Add the Settings password change form and verify it on a 390px browser viewport.
+- [x] Bind sandbox runs and workflow audit events to their owner; test two-owner API separation.
+- [x] Refuse a missing/corrupt vault key when opening existing encrypted credentials.
+
+Evidence: [2026-10-12 build progress](../docs/BUILD_PROGRESS_2026-10-12.md). All 49 selftest suites, lint and dashboard build pass locally. Hosted identity remains open below.
+
+## Delivered customer foundation
+- [x] Serialize tenant profile/catalog/workbook/package/SEO mutations, commit only after persistence and reject corrupt/duplicate tenant records; concurrent/failure/restart regression suite.
+- [x] Remove unused Vitest, replace watch mode with native Node tests, upgrade Vite/React plugin and refresh lockfile; zero full/production audit findings and clean reinstall/build/browser checks.
+- [x] Task mutation persistence before memory commit, detached returned records, concurrent and failed-write regressions.
+- [x] Encrypted stopped-writer runtime backup/restore, including key/artifacts and revoked restored sessions; adversarial path/encoding tests.
+- [x] Seven onboarding packs with defaults, checklists and task templates; no external effects.
+- [x] CRM contacts/leads, linked projects, exact approved quotations and recorded customer decisions; tests and mobile browser flow.
+- [x] Serialized workflow decisions, pinned site approval inputs, durable execution claims and receipt reuse; concurrent provider-call regression.
+- [x] Review 60 owner screenshots, sample three videos, inspect UIBuilder's 125-resource catalog/docs and primary repository/provider sources.
+- [x] Owner-recorded search/AI observations with comparable contexts, preserved unknowns, tenant isolation, export/delete and mobile browser acceptance.
+- [x] Apply PostgreSQL schema/migrations in an isolated local database; verify non-owner row policies, privileges, rollback and lock contention. Runtime PostgreSQL mode remains disabled pending adapter/request-boundary migration.
+- [x] Refresh Home, sign-in and mobile shell with live tenant work and clear actions; verify a fresh profile has no assumed locale/currency and add response safety headers.
+- [x] Isolate AI provider keys and fallback routes, add Connections key save/remove and mode controls, correct optional SEO/AEO/GEO guidance against current Google documentation, and summarize owner-recorded visibility by comparable seven-day windows.
+- [x] Add tenant-scoped, durable buyer-question watchlist with save/use/remove UI, duplicate checks and restart/ownership tests.
+- [x] Add a per-workspace OpenAI API key route and explicit owner-funded mode, with isolated key/revocation and mocked Responses API tests.
+- [x] Restore the isolated API E2E demo to the current plugin stages, cover customer work and visibility, add it to Windows/Linux CI, narrow the generic AI-key endpoint, and add an owner-scoped core data download.
+
+## 3. Website delivery and customer operations
+Depends on the completed persistence/auth design.
+- [ ] Complete the hosted identity/persistence work from `docs/SHIP_PLAN.md`.
+- [ ] Complete concurrent approval/publication correctness and real staging publish/revert.
+- [ ] Connect UIBuilder request/artifact tracking with existing approval gates.
+- [ ] Deliver durable monitoring, notifications and first-party outcome reporting.
+- [ ] Add licensed/provider-backed monitoring of saved questions with fixed sampling context, source receipts, spend limits and competitor comparisons; the current seven-day report uses owner-recorded samples only.
+- [ ] Deliver subscription lifecycle, entitlements, cancellation/export and lead intake/booking.
+- [ ] Capture provider, deployment, restore and browser acceptance for a named release.
+- [ ] Obtain OpenAI commercial Sign in with ChatGPT access, then implement separate identity and plan-usage consent, token lifecycle, usage display and limit/revocation tests. See `docs/OPENAI_CUSTOMER_FUNDED_AI.md`.
+
+Update this list with concrete completed evidence. General release remains blocked while these acceptance gates are open.
+
+## 4. Feature-by-feature delivery (2026-10-18)
+
+See `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md` for the ordered inventory, REA receipts, product gaps and limits.
+
+- [x] Inventory current BusinessOS capabilities and launch gaps; select a vertical slice with comparable product and repository evidence.
+- [x] Build owner-managed appointments within CRM with tenant-safe API, visible UI, exports and overlap checks.
+- [x] Verify appointment unit/API/E2E behavior, lint and build; record results in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`.
+- [x] Public owner-offered booking requests, bounded availability, consent, conflict prevention and per-peer rate controls; see the feature research log for hosted limits.
+- [x] Run REA on the public booking page, complete a synthetic request and remove the desktop install prompt observed on that page.
+- [x] Mark manually blocked owner-offered booking times as unavailable, with a cancellation regression.
+- [x] Inspect Cal.diy's public booking backend source with REA; prevent historical closed/expired slots from exhausting the active offer limit.
+- [x] Run REA on live Cal.com and Calendly demo forms, inspect public Cal.com client assets, and add optional company/phone qualification to BusinessOS booking with consent and API tests.
+- [x] Inspect the live Cal.com booking page and public client assets with REA; group BusinessOS slots by visitor-local day, show timezone, and inspect day and form states at 390px.
+- [x] Extend owner export with tenant-scoped Google Business post history and saved guide playbooks; verify API isolation and E2E export.
+- [x] Add credential-free connected site metadata to the owner export and link the repository download path in Connections; test owner isolation and secret redaction.
+- [x] Run REA on Activepieces trigger architecture and review Temporal/n8n schedule guidance; repair Meta scheduler UTC recurrence keys and current-week pickup, then test repeated, next-day and next-week ticks.
+- [ ] Select hosted identity/database environment and migrate every authoritative store behind request-scoped transactions; verify RLS, upgrade/rollback and verified-email flows.
+- [x] Implement and verify a standalone PostgreSQL task repository with transaction-local tenant context in an isolated database; keep runtime PostgreSQL mode disabled until every store is migrated.
+- [ ] Complete artifact export, workspace deletion/provider revocation, backup retention and erasure receipts.
+- [ ] Provider-backed calendar sync, reminders and outcome attribution after a named provider is selected.

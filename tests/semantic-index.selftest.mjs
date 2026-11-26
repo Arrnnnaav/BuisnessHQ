@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SemanticIndex } from "../core/runtime/index.mjs";
@@ -14,6 +14,7 @@ const recovered = new SemanticIndex({ stateFile: join(root, "index.json"), embed
 await recovered.load(); assert.equal(recovered.list().length, 2);
 await writeFile(join(root, "corrupt.json"), "");
 const repaired = new SemanticIndex({ stateFile: join(root, "corrupt.json"), embed: index.embed });
-await repaired.load(); assert.deepEqual(repaired.list(), []);
+await assert.rejects(repaired.load(), SyntaxError);
+assert.equal(await readFile(join(root, "corrupt.json"), "utf8"), "", "Corrupt state is preserved for diagnosis");
 await rm(root, { recursive: true, force: true });
 console.log("semantic index self-test passed");

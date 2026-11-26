@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
+import { writeJsonAtomically } from "../storage/atomic-json.mjs";
 import { validatePluginContract } from "./universal-plugin-contract.mjs";
 
 export class Marketplace {
@@ -21,7 +21,7 @@ export class Marketplace {
   }
 
   async save() {
-    if (this.stateFile) await writeFile(this.stateFile, JSON.stringify(this.list(), null, 2));
+    if (this.stateFile) await writeJsonAtomically(this.stateFile, this.list());
   }
 
   async registerGithub({ url, commit = "unreviewed", analyzerResult = null }) {

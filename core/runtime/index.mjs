@@ -28,6 +28,10 @@ export { SearchConsoleClient } from "../../integrations/google/search-console/cl
 export { SearchConsoleOAuth } from "../../integrations/google/search-console/oauth.mjs";
 export { WordPressStagingConnector } from "../../integrations/wordpress/connector.mjs";
 export { fingerprintPage } from "../../integrations/wordpress/fingerprint.mjs";
+export { GitSiteConnector, SiteConnectorError } from "../../integrations/git-site/connector.mjs";
+export { SITE_CONNECTOR_METHODS, assertSiteConnector, resolveSiteConnector } from "../integrations/site-connector.mjs";
+export { SiteChangeValidator, validateSitePayload } from "../../plugins/seo/validators.mjs";
+export { AEO_GEO_RULES, analyzeAeoGeo, analyzeSiteSignals } from "../seo/aeo-geo.mjs";
 export { NavigationRegistry, CORE_NAVIGATION, PLATFORM_NAVIGATION } from "../navigation/navigation-registry.mjs";
 export { CapabilityRegistry } from "../plugins/capability-registry.mjs";
 export { PluginLifecycle, DEFAULT_APPS } from "../plugins/plugin-lifecycle.mjs";

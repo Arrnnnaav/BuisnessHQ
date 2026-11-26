@@ -10,6 +10,7 @@ const CORE = [
   { id: "ask", title: "Ask BusinessOS", icon: "✦", route: "/ask" },
   { id: "business-profile", title: "Business Profile", icon: "◎", route: "/business-profile" },
   { id: "tasks", title: "Tasks", icon: "✓", route: "/tasks", badge: "tasksDue" },
+  { id: "pointai-guide", title: "PointAI Guide", icon: "◇", route: "/pointai-guide" },
 ];
 
 const PLATFORM = [

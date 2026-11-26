@@ -1,5 +1,13 @@
 # Testing Strategy
 
+## Executable research browser check
+
+After `npm run build`, run `python tests/research-ui.e2e.py` with Python Playwright 1.58.0 and Chrome available. On Windows it uses the standard Chrome path; set `BUSINESSOS_TEST_CHROME` to another Chromium executable if needed. The test starts a local server with a temporary data root, creates synthetic records, checks the Finder demo guard, the Finder/maps/Scout/YC review and save flows, support-event download, and sign-out/sign-in persistence, then removes its test workspace. The local Windows workflow defines a packaged version of this check; its execution on GitHub has not been verified. It does not run live searches or test the installed Electron app. The broader strategy below includes planned test categories and is not a claim that those suites exist.
+
+For a development Electron shell check on Windows, install the pinned project's Electron executable with `node node_modules/electron/install.js`, build the dashboard, then run `python tests/desktop-shell.e2e.py`. Its test-only entry point sets Electron's user-data path to a newly created temporary directory before the app starts, keeps the window hidden, and checks registration, the desktop backup controls, sign-out, sign-in, and task persistence after closing and reopening the app. It retains the test profile if the test does not exit cleanly. This exercises the source shell, not an installed or signed release artifact, and is not a clean-machine acceptance receipt.
+
+After `npm run build:desktop`, run `python tests/desktop-shell.e2e.py --packaged` to exercise the same flow against the generated `app.asar` using the pinned development Electron runtime and the isolated profile. It uses test-only dialog responses to create and restore an encrypted backup, checks preservation of later work in the previous data directory, and exercises password reset with a recovery code. The local Windows workflow defines this check; its execution on GitHub has not been verified. It does not launch the installed executable or test native dialog interaction, the installer, publisher identity, upgrade, or a clean Windows machine; it is not release acceptance.
+
 This directory contains all tests for the BusinessOS application.
 
 ## Test Categories

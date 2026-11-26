@@ -1,18 +1,18 @@
 // Single place that talks to apps/server.mjs. Every response is JSON; the server answers
 // `{ error }` with a 4xx for anything it refuses.
 //
-// Auth is a bearer token in localStorage under the same key the pre-SPA dashboard used
-// ("businessos.session"), so a signed-in owner stays signed in across the rewrite.
+// Auth is a bearer token in localStorage under the same key the pre-SPA dashboard used.
+// Desktop restarts choose a new loopback port, so the owner normally signs in again.
 
 const TOKEN_KEY = "businessos.session";
 
 export const session = {
   get: () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
-  set: (token) => { try { localStorage.setItem(TOKEN_KEY, token); } catch { /* private mode */ } },
-  clear: () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
+  set: (token) => { try { localStorage.setItem(TOKEN_KEY, token); return localStorage.getItem(TOKEN_KEY) === token; } catch { return false; } },
+  clear: () => { try { localStorage.removeItem(TOKEN_KEY); return localStorage.getItem(TOKEN_KEY) === null; } catch { return false; } },
 };
 
-async function request(path, { method = "GET", body } = {}) {
+async function request(path, { method = "GET", body, signal } = {}) {
   const token = session.get();
   const response = await fetch(path, {
     method,
@@ -21,11 +21,15 @@ async function request(path, { method = "GET", body } = {}) {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error ?? `Request failed (${response.status})`);
     error.status = response.status;
+    // Refusals such as a failed validation carry structured detail (checks, codes).
+    error.code = data.code ?? null;
+    error.data = data;
     // A rejected token is a dead token; drop it so the app shows sign-in rather than
     // looping on 401s with a credential that will never work again.
     if (response.status === 401) session.clear();
@@ -36,15 +40,82 @@ async function request(path, { method = "GET", body } = {}) {
 
 export const api = {
   health: () => request("/api/health"),
-  authStatus: () => request("/api/auth/status"),
-  login: (input) => request("/api/auth/login", { method: "POST", body: input }),
-  register: (input) => request("/api/auth/register", { method: "POST", body: input }),
+  authStatus: ({ signal } = {}) => request("/api/auth/status", { signal }),
+  connectAi: (provider, secret) => request("/api/credentials", { method: "POST", body: { provider, secret } }),
+  disconnectAi: (provider) => request(`/api/credentials/${encodeURIComponent(provider)}`, { method: "DELETE" }),
+  openaiAdsConnection: () => request("/api/openai-ads/connection"),
+  connectOpenaiAds: (apiKey) => request("/api/openai-ads/connection", { method: "POST", body: { apiKey } }),
+  disconnectOpenaiAds: () => request("/api/openai-ads/connection", { method: "DELETE" }),
+  openaiAdsCampaigns: () => request("/api/openai-ads/campaigns"),
+  metaAdAccounts: () => request("/api/meta/adaccounts"),
+  metaCampaigns: (accountId) => request(`/api/meta/campaigns?accountId=${encodeURIComponent(accountId)}`),
+  login: (input, { signal } = {}) => request("/api/auth/login", { method: "POST", body: input, signal }),
+  register: (input, { signal } = {}) => request("/api/auth/register", { method: "POST", body: input, signal }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
+  changePassword: (input) => request("/api/auth/password", { method: "POST", body: input }),
+  issueRecoveryCode: (currentPassword) => request("/api/auth/recovery-code", { method: "POST", body: { currentPassword } }),
+  recoverWithCode: (input, { signal } = {}) => request("/api/auth/recover", { method: "POST", body: input, signal }),
 
   navigation: ({ includeHidden = true } = {}) => request(`/api/navigation?includeHidden=${includeHidden}`),
   state: () => request("/api/state"),
+  customerSyncCapabilities: () => request("/api/customer-sync/capabilities"),
+  taskSyncCapabilities: () => request("/api/task-sync/capabilities"),
+  taskSyncStatus: () => request("/api/task-sync/status"),
+  taskSyncAction: (action, input = {}) => request(`/api/task-sync/${action}`, { method: "POST", body: input }),
+  customerSyncStatus: () => request("/api/customer-sync/status"),
+  customerSyncAction: (action, input = {}) => request(`/api/customer-sync/${action}`, { method: "POST", body: input }),
+  setExternalWrites: (enabled) => request("/api/safety", { method: "PUT", body: { externalWritesEnabled: enabled, confirmation: enabled ? "ENABLE EXTERNAL WRITES" : undefined } }),
+  gbpStatus: () => request("/api/google-business/status"),
+  gbpConnect: () => request("/api/google-business/connect", { method: "POST" }),
+  gbpLocations: () => request("/api/google-business/locations"),
+  gbpEnable: (location) => request("/api/google-business/enable", { method: "POST", body: { location } }),
+  gbpDisable: () => request("/api/google-business/disable", { method: "POST" }),
+  gbpDisconnect: () => request("/api/google-business/disconnect", { method: "POST" }),
+  gbpCheck: () => request("/api/google-business/check", { method: "POST" }),
+  gbpReviews: (location) => request(`/api/google-business/reviews?location=${encodeURIComponent(location)}`),
+  gbpReplyToReview: (name, comment) => request("/api/google-business/reviews/reply", { method: "POST", body: { name, comment } }),
+  workspaceExport: () => request("/api/workspace/export"),
+  profile: () => request("/api/profile"),
   updateProfile: (input) => request("/api/profile", { method: "PUT", body: input }),
+  industryPacks: () => request("/api/industry-packs"),
+  applyIndustryPack: (id) => request(`/api/industry-packs/${id}/apply`, { method: "POST", body: { confirmation: "APPLY PACK" } }),
+  customerWork: (kind) => request(`/api/customer-work/${kind}`),
+  bookingSlots: () => request("/api/crm/booking-slots"),
+  offerBookingSlot: (input) => request("/api/crm/booking-slots", { method: "POST", body: input }),
+  withdrawBookingSlot: (id, revision) => request(`/api/crm/booking-slots/${encodeURIComponent(id)}`, { method: "DELETE", body: { revision } }),
+  rankLeadsWithJev: (model) => request("/api/jev/leads/rank", { method: "POST", body: { model } }),
+  logLeadActivity: (id, input) => request(`/api/crm/leads/${encodeURIComponent(id)}/activities`, { method: "POST", body: input }),
+  importLeadCsv: (csv) => request("/api/crm/leads/import", { method: "POST", body: { csv } }),
+  importContactsCsv: (csv) => request("/api/crm/contacts/import", { method: "POST", body: { csv } }),
+  saveResearchProspect: (input) => request("/api/crm/research-prospects", { method: "POST", body: input }),
+  searchResearch: (query) => request("/api/crm/research-search", { method: "POST", body: { query } }),
+  crmReplyConfig: () => request("/api/crm/replies/config"),
+  saveCrmReplyConfig: (input) => request("/api/crm/replies/config", { method: "PUT", body: input }),
+  disconnectCrmReplies: () => request("/api/crm/replies/config", { method: "DELETE" }),
+  rotateCrmIntakeKey: () => request("/api/crm/replies/intake-key", { method: "POST" }),
+  crmMessages: () => request("/api/crm/messages"),
+  linkCrmMessage: (id, input) => request(`/api/crm/messages/${encodeURIComponent(id)}/link`, { method: "POST", body: input }),
+  replyCrmMessage: (id, text) => request(`/api/crm/messages/${encodeURIComponent(id)}/reply`, { method: "POST", body: { text } }),
+  draftCrmMessage: (id) => request(`/api/crm/messages/${encodeURIComponent(id)}/draft`, { method: "POST", body: {} }),
+  crmWhatsAppConfig: () => request("/api/crm/whatsapp/config"),
+  saveCrmWhatsAppConfig: (input) => request("/api/crm/whatsapp/config", { method: "PUT", body: input }),
+  disconnectCrmWhatsApp: () => request("/api/crm/whatsapp/config", { method: "DELETE" }),
+  crmWhatsAppMessages: () => request("/api/crm/whatsapp/messages"),
+  replyCrmWhatsApp: (id, text) => request(`/api/crm/whatsapp/messages/${encodeURIComponent(id)}/reply`, { method: "POST", body: { text } }),
+  visibility: () => request("/api/seo/visibility"),
+  recordVisibility: (input) => request("/api/seo/visibility", { method: "POST", body: input }),
+  deleteVisibility: (id) => request(`/api/seo/visibility/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  saveVisibilityPrompt: (input) => request("/api/seo/visibility/prompts", { method: "POST", body: input }),
+  deleteVisibilityPrompt: (id) => request(`/api/seo/visibility/prompts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  createCustomerWork: (kind, input) => request(`/api/customer-work/${kind}`, { method: "POST", body: input }),
+  updateCustomerWork: (kind, id, input) => request(`/api/customer-work/${kind}/${id}`, { method: "PUT", body: input }),
+  deleteCustomerWork: (kind, id, revision) => request(`/api/customer-work/${kind}/${id}`, { method: "DELETE", body: { revision } }),
+  decideQuote: (id, input) => request(`/api/customer-work/quotes/${id}/decision`, { method: "POST", body: input }),
+  auditIntegrity: () => request("/api/audit/integrity"),
+  importHarvey: (csv) => request("/api/customer-work/harvey/import", { method: "POST", body: { csv } }),
   addBrain: (input) => request("/api/brain", { method: "POST", body: input }),
+  reviseBrain: (id, input) => request(`/api/brain/${encodeURIComponent(id)}/revise`, { method: "POST", body: input }),
+  retireBrain: (id) => request(`/api/brain/${encodeURIComponent(id)}/retire`, { method: "POST" }),
   aiChat: (input) => request("/api/ai/chat", { method: "POST", body: input }),
   agentPlans: () => request("/api/agent/plans"),
   proposeAgentPlan: (input) => request("/api/agent/plan", { method: "POST", body: input }),
@@ -61,7 +132,8 @@ export const api = {
   catalogWorkbook: () => request("/api/catalog/workbook"),
   catalogWorkbookOperation: (operation) => request("/api/catalog/workbook", { method: "POST", body: operation }),
   catalogWorkbookExport: () => request("/api/catalog/workbook/export"),
-  catalogWorkbookImport: ({ tables = [], files = [] } = {}) => request("/api/catalog/workbook/import", { method: "POST", body: { tables, files } }),
+  catalogWorkbookPreview: ({ tables = [], files = [] } = {}) => request("/api/catalog/workbook/preview", { method: "POST", body: { tables, files } }),
+  catalogWorkbookImport: ({ tables = [], files = [], reviewToken } = {}) => request("/api/catalog/workbook/import", { method: "POST", body: { tables, files, reviewToken } }),
   pricingStage: () => request("/api/pricing/stage", { method: "POST", body: {} }),
   controlPlaneMarketplace: () => request("/api/marketplace/control-plane"),
   installRemote: (id) => request(`/api/marketplace/control-plane/${id}/install`, { method: "POST" }),
@@ -87,7 +159,7 @@ export const api = {
   externalGuideObserve: (id, input) => request(`/api/guide/external/${id}/observe`, { method: "POST", body: input }),
 
   workflows: () => request("/api/workflows"),
-  decide: (id, decision, comment) => request(`/api/approvals/${id}`, { method: "POST", body: { decision, comment } }),
+  decide: (id, decision, comment, expectedUpdatedAt) => request(`/api/approvals/${id}`, { method: "POST", body: { decision, comment, expectedUpdatedAt } }),
 
   // SEO vertical (plan section 100). Each call is refused by the server unless the step
   // before it has produced real evidence.
@@ -97,10 +169,50 @@ export const api = {
   seoPropose: (opportunityId) => request("/api/seo/proposals", { method: "POST", body: { opportunityId } }),
   seoPublishStaging: (experimentId) => request("/api/seo/publish-staging", { method: "POST", body: { experimentId } }),
 
+  // Git-site connector (spec R7). The access token is sent once, on connect, and is never
+  // returned by any of these calls.
+  sites: () => request("/api/sites"),
+  connectSite: (input) => request("/api/sites", { method: "POST", body: input }),
+  siteHealth: () => request("/api/sites/health"),
+  siteFile: (path) => request(`/api/sites/file?path=${encodeURIComponent(path)}`),
+  siteAudit: ({ maxPages } = {}) => request(`/api/sites/audit${maxPages ? `?maxPages=${maxPages}` : ""}`),
+  gitPropose: (opportunityId, changes) => request("/api/seo/git/proposals", { method: "POST", body: { opportunityId, changes } }),
+  gitOpenDraft: (experimentId) => request("/api/seo/git/draft", { method: "POST", body: { experimentId } }),
+  // step: refresh | request-publish | publish | verify | rollback
+  gitStep: (experimentId, step) => request(`/api/seo/git/${encodeURIComponent(experimentId)}/${step}`, { method: "POST", body: {} }),
+
   tasks: (status) => request(`/api/tasks${status ? `?status=${status}` : ""}`),
   createTask: (input) => request("/api/tasks", { method: "POST", body: input }),
   setTaskStatus: (id, status) => request(`/api/tasks/${id}`, { method: "POST", body: { status } }),
   sandboxRun: (input) => request("/api/sandbox/run", { method: "POST", body: input }),
+
+  // Ad-platform agent teams. These run the strategy → copy → creative → campaign →
+  // approval cycle and return the launch plan and workflow id for Needs You.
+  metaAdsRunTeam: (input = {}) => request("/api/meta/team/run", { method: "POST", body: input }),
+  openaiAdsRunTeam: (input = {}) => request("/api/openai-ads/team/run", { method: "POST", body: input }),
+
+  // Scheduler: run due ad-agent cycles (daily optimizer + weekly analysis) on demand.
+  schedulerTick: () => request("/api/scheduler/tick", { method: "POST", body: {} }),
+  schedulerDue: () => request("/api/scheduler/due"),
+
+  // Honest ad attribution (UTM/lead-source-attributed revenue).
+  attributionLead: (input) => request("/api/attribution/lead", { method: "POST", body: input }),
+  attributionCustomer: (input) => request("/api/attribution/customer", { method: "POST", body: input }),
+  attributionRevenue: (input) => request("/api/attribution/revenue", { method: "POST", body: input }),
+  attributionReport: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/attribution/report${qs ? `?${qs}` : ""}`);
+  },
+
+  // PointAI External Guide
+  pointaiExternalStart: (input) => request("/api/pointai/external/start", { method: "POST", body: input }),
+  pointaiExternalObserve: (sessionId, input) => request(`/api/pointai/external/observe`, { method: "POST", body: { ...input, sessionId } }),
+  pointaiExternalAdvance: (sessionId) => request("/api/pointai/external/advance", { method: "POST", body: { sessionId } }),
+  pointaiExternalComplete: (sessionId) => request("/api/pointai/external/complete", { method: "POST", body: { sessionId } }),
+  pointaiSetupPlaybooks: () => request("/api/guide/setup-playbooks"),
+  pointaiSetupPlaybook: (id) => request(`/api/guide/setup-playbooks/${encodeURIComponent(id)}`),
+  pointaiExternalSessions: () => request("/api/pointai/external/sessions"),
+  pointaiBookmarklet: () => request("/api/pointai/bookmarklet"),
 };
 
 export { request };

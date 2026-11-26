@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
+import { FindingGroups, SiteChangesList } from "./SiteFindings.jsx";
+import { siteStatusLabel } from "../../components/SiteChange/SiteChange.jsx";
+import { VisibilityLog } from "./VisibilityLog.jsx";
+import { DraftScope, useDraftScope } from "../../hooks/useUnsavedGuard.js";
 
 // The SEO workspace (plan section 100). Every step is evidence-first: nothing is proposed
 // without Search Console data and a real crawl behind it, and nothing reaches the live
@@ -25,7 +29,8 @@ function Step({ index, title, blurb, done, blocked, blockedReason, children }) {
 
 const fmt = (value, digits = 0) => (typeof value === "number" ? value.toFixed(digits) : "—");
 
-export function SeoWorkspace() {
+// The Search Console + WordPress staging pipeline, unchanged; shown under the SEO tab.
+function SearchConsoleSteps() {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -200,5 +205,142 @@ export function SeoWorkspace() {
         </section>
       )}
     </div>
+  );
+}
+
+// SEO / AEO / GEO tabs (spec R7). The site audit covers all three: classic SEO checks per
+// page plus answer-engine (AEO) and generative-engine (GEO) signals. Each tab shows the
+// findings of its own category; fixable ones can be proposed as a git-site change.
+const TABS = [
+  ["seo", "SEO", "Search fundamentals: indexable pages, useful titles and descriptions, valid structured data and a discoverable sitemap."],
+  ["aeo", "AEO", "Clear answers for readers. FAQ markup is optional and does not create Google FAQ rich results."],
+  ["geo", "GEO", "AI discovery evidence and crawler policy. llms.txt is optional and does not improve Google Search visibility."],
+];
+
+export function SeoWorkspace() {
+  const [tab, setTabNow] = useState("seo");
+  const drafts = useDraftScope("Discard your unsaved site fixes or visibility check and leave this page?");
+  const setTab = (next) => {
+    if (next === tab || (drafts.unsaved && !window.confirm("Discard your unsaved site fixes or visibility check and switch tabs?"))) return false;
+    setTabNow(next); return true;
+  };
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [auditVersion, setAuditVersion] = useState(0);
+  const editable = useRef(null);
+  const tabRefs = useRef({});
+
+  const reload = useCallback(async () => {
+    try {
+      const [state, sites] = await Promise.all([api.state(), api.sites().catch(() => [])]);
+      setData({ state, sites }); setError(null);
+    } catch (cause) { setError(cause); }
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  // Editable manifest paths are read from the repository once per visit, when first needed.
+  const loadEditable = useCallback(() => {
+    if (!editable.current) editable.current = api.siteHealth().then((health) => health.editable ?? []).catch((cause) => { editable.current = null; throw cause; });
+    return editable.current;
+  }, []);
+
+  const runAudit = async () => {
+    setBusy(true); setError(null); setStatus("Auditing your site. This reads each page and can take a minute…");
+    try {
+      const result = await api.siteAudit();
+      await reload(); setAuditVersion((value) => value + 1);
+      setStatus(`Audit finished: ${result.pagesAudited} pages, ${result.aeoGeoFindings?.length ?? 0} AEO/GEO findings, ${result.opportunities?.length ?? 0} fixable.`);
+    } catch (cause) { setError(cause); setStatus(""); }
+    finally { setBusy(false); }
+  };
+
+  const onProposed = async (result, finding) => {
+    const blocked = result.approval?.status === "blocked";
+    setStatus(blocked
+      ? `The ${finding.code} fix passed its checks but is blocked: ${result.approval?.policy?.reason ?? "external writes are switched off"}.`
+      : `The ${finding.code} fix passed its checks and is ${siteStatusLabel(result.status).toLowerCase()} in Needs You.`);
+    await reload();
+  };
+
+  const onTabKey = (event, index) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = TABS[(index + step + TABS.length) % TABS.length][0];
+    if (setTab(next)) tabRefs.current[next]?.focus();
+  };
+
+  if (!data) return error ? <p className="auth-error" role="alert">{error.message}</p> : <p className="notice">Loading…</p>;
+
+  const { state, sites } = data;
+  const git = sites.find((item) => item.kind === "git_site") ?? null;
+  const siteUrl = git?.siteUrl ?? state.profile?.website ?? null;
+  const audit = (state.seoAudits ?? []).find((item) => Array.isArray(item.aeoGeoFindings)) ?? null;
+  const opportunities = (state.seoOpportunities ?? []).filter((item) => audit && item.evidence?.auditId === audit.id);
+  const gitExperiments = (state.seoExperiments ?? []).filter((item) => item.channel === "git");
+  const typeOf = (experiment) => (state.seoOpportunities ?? []).find((item) => item.id === experiment.opportunityId)?.type;
+  const categoryOf = (experiment) => ({ aeo_gap: "aeo", geo_gap: "geo" })[typeOf(experiment)] ?? "seo";
+
+  // Classic page findings (titles, descriptions, headings) belong to SEO and are fixed in code.
+  const classic = (audit?.pages ?? []).flatMap((page) => (page.findings ?? []).map((item) => ({ ...item, url: page.url, category: "seo", fixType: item.fixType ?? "manual" })));
+  const findingsFor = (category) => [...(audit?.aeoGeoFindings ?? []).filter((item) => item.category === category), ...(category === "seo" ? classic : [])];
+  const current = TABS.find(([id]) => id === tab);
+  const findings = findingsFor(tab);
+
+  return (
+    <DraftScope.Provider value={drafts.report}><div className="seo-workspace">
+      <section className="card site-audit-bar" aria-labelledby="site-audit-title">
+        <div>
+          <h2 id="site-audit-title">Site audit</h2>
+          <p className="muted">
+            {audit
+              ? <>Last run {new Date(audit.createdAt).toLocaleString()} · {audit.pagesAudited} pages · heuristic SEO checks {audit.averageScore} · heuristic AEO/GEO checks {audit.aeoGeoScore}</>
+              : siteUrl ? <>Checks {siteUrl} for SEO, AEO and GEO issues. Nothing on the site is changed.</>
+                : <>Connect your <Link to="/connections">website repository</Link> or add your website to the <Link to="/business-profile">Business Profile</Link> first.</>}
+          </p>
+          {!git && siteUrl && <p className="muted"><Link to="/connections">Connect the site repository</Link> to turn findings into fixes you can approve.</p>}
+        </div>
+        <button type="button" className="btn btn-primary" disabled={busy || !siteUrl} onClick={runAudit}>
+          {busy ? "Auditing…" : audit ? "Run site audit again" : "Run site audit"}
+        </button>
+      </section>
+
+      <p className="visually-hidden" aria-live="polite">{status}</p>
+      {status && <p className="notice" aria-hidden="true">{status}</p>}
+      {error && <p className="auth-error" role="alert">{error.message}</p>}
+
+      <div className="tabs" role="tablist" aria-label="Search, answer and generative engines">
+        {TABS.map(([id, label], index) => {
+          const count = findingsFor(id).length;
+          return (
+            <button key={id} id={`seo-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`seo-panel-${id}`}
+                    tabIndex={tab === id ? 0 : -1} ref={(node) => { tabRefs.current[id] = node; }}
+                    className={`tab ${tab === id ? "tab-active" : ""}`} onClick={() => setTab(id)} onKeyDown={(event) => onTabKey(event, index)}>
+              {label}
+              {audit && count > 0 && <i className="nav-badge" aria-label={`${count} findings`}>{count}</i>}
+            </button>
+          );
+        })}
+      </div>
+
+      <div role="tabpanel" id={`seo-panel-${tab}`} aria-labelledby={`seo-tab-${tab}`} className="seo-tab-panel">
+        <p className="muted">{current[2]}</p>
+        {tab === "geo" && <VisibilityLog />}
+        {audit && (findings.length ? (
+          <FindingGroups findings={findings} siteOrigin={audit.site?.origin} opportunities={opportunities} experiments={gitExperiments}
+                         gitConnected={Boolean(git)} siteUrl={siteUrl} loadEditable={loadEditable} onProposed={onProposed} />
+        ) : <p className="notice">No {current[1]} findings in the last audit.</p>)}
+        <SiteChangesList experiments={gitExperiments.filter((item) => categoryOf(item) === tab)} />
+        {tab === "seo" && (
+          <section className="section">
+            <h2>Search Console and WordPress</h2>
+            <SearchConsoleSteps key={auditVersion} />
+          </section>
+        )}
+      </div>
+    </div></DraftScope.Provider>
   );
 }

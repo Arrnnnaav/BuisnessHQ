@@ -1,5 +1,6 @@
 {
   "ignorePatterns": [
+    "dist-desktop/",
     "apps/dashboard/dist/",
     "apps/dashboard/legacy/",
     "plugins/pricing_agent/.venv/",

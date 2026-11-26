@@ -1,8 +1,8 @@
 {
   "id": "projects",
-  "name": "Project Portfolio Manager",
+  "name": "Customer Projects",
   "version": "1.0.0",
-  "description": "Complete project management system for tracking, showcasing, and leveraging completed work for marketing and sales",
+  "description": "Track customer projects, status and due dates. No public portfolio publishing.",
   "author": {
     "name": "BusinessOS Team",
     "email": "team@businessos.example.com"
@@ -26,10 +26,15 @@
           "position": "bottom"
         }
       ]
+    },
+    "release": {
+      "stage": "pilot",
+      "customerAvailable": true,
+      "limitation": "Track customer projects, status and due dates. No public portfolio publishing."
     }
   },
   "dependencies": [
-    "catalog"
+    "crm"
   ],
   "peerDependencies": [
     "seo",
@@ -44,51 +49,12 @@
   "permissions": {
     "required": [
       "read:projects",
-      "write:projects",
-      "execute:project_creation",
-      "execute:project_completion",
-      "read:catalog"
+      "write:projects"
     ],
-    "optional": [
-      "write:catalog",
-      "execute:project_repurposing",
-      "execute:case_study_creation",
-      "execute:testimonial_extraction",
-      "read:seo",
-      "write:seo",
-      "read:google_business",
-      "write:google_business",
-      "read:reviews",
-      "write:reviews",
-      "read:crm",
-      "write:crm",
-      "read:quotations",
-      "write:quotations",
-      "read:pricing",
-      "write:pricing",
-      "read:analytics",
-      "write:analytics"
-    ]
+    "optional": []
   },
-  "fileStructure": {
-    "api": "api/",
-    "dashboard": "dashboard/",
-    "widgets": "widgets/",
-    "tools": "tools/",
-    "agents": "agents/",
-    "skills": "skills/",
-    "workflows": "workflows/",
-    "events": "events/",
-    "settings": "settings/",
-    "migrations": "migrations/",
-    "health": "health-checks/"
-  },
-  "scripts": {
-    "install": "node scripts/install.js",
-    "uninstall": "node scripts/uninstall.js",
-    "update": "node scripts/update.js",
-    "healthCheck": "node scripts/health-check.js"
-  },
+  "fileStructure": {},
+  "scripts": {},
   "assets": {
     "icon": "/assets/icons/projects.svg",
     "screenshots": [
@@ -109,5 +75,6 @@
     "repurposing",
     "marketing-assets"
   ],
-  "category": "business"
+  "category": "business",
+  "capabilities": []
 }

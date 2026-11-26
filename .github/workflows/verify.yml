@@ -1,0 +1,195 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan committed history for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          scanner_dir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --output "$scanner_dir/gitleaks.tar.gz" 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz'
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  '"$scanner_dir/gitleaks.tar.gz" | sha256sum --check --status
+          tar -xzf "$scanner_dir/gitleaks.tar.gz" -C "$scanner_dir" gitleaks
+          "$scanner_dir/gitleaks" git --no-banner --redact=100 --ignore-gitleaks-allow --log-opts='--all HEAD' .
+
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build:dashboard
+      - run: npm run release:check
+      - run: npm audit --audit-level=moderate
+
+  desktop:
+    needs: [secrets, app]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.58.0
+      - run: npm ci
+      - name: Install Electron runtime for shell tests
+        run: node node_modules/electron/install.js
+      - run: npm run test:desktop
+      - run: node --test tests/desktop-backup-enospc.test.mjs
+      - run: npm run test:desktop:core
+      - run: npm run test:customer-sync
+      - run: node --test tests/sync-customer-bytes.test.mjs
+      - run: node --test tests/customer-sync-status-api.test.mjs
+      - run: node --test tests/customer-sync-api.test.mjs
+      - run: node --test tests/crm-reply-audit-api.test.mjs
+      - run: node --test tests/industry-pack-transaction.test.mjs
+      - run: node --test tests/quote-profile-serialization.test.mjs
+      - run: node --test tests/quote-profile-api.test.mjs
+      - run: node --test tests/contacts-csv.test.mjs
+      - run: npm run build:desktop
+      - run: node scripts/verify-desktop-package.mjs
+      - run: node --test tests/desktop-archive-secrets.test.mjs
+      - run: npm run test:desktop:package
+      - run: npm run test:desktop:package
+        env:
+          BUSINESSOS_PACKAGE_TEST_EXPERIMENTAL_SYNC: '1'
+      - run: node scripts/desktop-sync-package-smoke.mjs
+      - run: node --test tests/desktop-packaged-process-exit.test.mjs tests/desktop-packaged-shutdown.test.mjs
+      - run: python tests/research-ui.e2e.py --packaged
+      - run: python tests/home-response-ui.e2e.py --packaged
+      - run: python tests/follow-up-rollover.e2e.py --packaged
+      - run: python tests/appointment-time.e2e.py --packaged
+      - run: python tests/business-profile-recovery-ui.e2e.py --packaged
+      - run: python tests/apps-status-ui.e2e.py --packaged
+      - run: python tests/auth-storage-ui.e2e.py --packaged
+      - run: python tests/auth-registration-stall-ui.e2e.py --packaged
+      - run: python tests/auth-registration-stall-ui.e2e.py --packaged --stall-registration
+      - run: python tests/auth-registration-stall-ui.e2e.py --packaged --stall-initial
+      - run: python tests/crm-reply-uncertainty-ui.e2e.py --packaged
+      - run: python tests/desktop-shell.e2e.py --packaged
+      - run: python tests/desktop-shell.e2e.py --packaged --offline --high-zoom
+      - run: python tests/desktop-dialog-crash.e2e.py --packaged
+      - run: python tests/desktop-dialog-crash.e2e.py --packaged --restore
+      - name: Exercise experimental task sync in isolated Electron profiles
+        run: python tests/task-sync-ui.e2e.py --packaged --electron
+      - name: Exercise experimental customer sync in isolated Electron profiles
+        run: python tests/customer-sync-ui.e2e.py --packaged --electron
+      - run: python tests/desktop-unsaved-close.e2e.py
+      - run: python tests/draft-guard-ui.e2e.py --packaged
+      - run: npm audit --audit-level=moderate
+      - name: Check test artifact files
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $files = @("dist-desktop/BusinessOS Setup $version.exe", "dist-desktop/win-unpacked/BusinessOS.exe", "dist-desktop/desktop-build.json")
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing test artifact file: $file" }
+          }
+      - name: Upload Windows test build
+        uses: actions/upload-artifact@v7
+        with:
+          name: businessos-windows-test-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            dist-desktop/BusinessOS Setup *.exe
+            dist-desktop/win-unpacked/BusinessOS.exe
+            dist-desktop/desktop-build.json
+          if-no-files-found: error
+          compression-level: 0
+      - name: Build signed acceptance candidate
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK) -or [string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) {
+            throw 'Windows signing secrets are required for a signed acceptance candidate.'
+          }
+          npm run build:desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify signed candidate
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          node scripts/verify-desktop-package.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/desktop-archive-secrets.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          foreach ($file in @("dist-desktop/BusinessOS Setup $version.exe", 'dist-desktop/win-unpacked/BusinessOS.exe')) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid') { throw "Invalid Authenticode signature for $file ($($signature.Status))." }
+          }
+          npm run test:desktop:package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/desktop-packaged-process-exit.test.mjs tests/desktop-packaged-shutdown.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/research-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/home-response-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/follow-up-rollover.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/appointment-time.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/business-profile-recovery-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/apps-status-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/auth-storage-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/auth-registration-stall-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/auth-registration-stall-ui.e2e.py --packaged --stall-registration
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/auth-registration-stall-ui.e2e.py --packaged --stall-initial
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/crm-reply-uncertainty-ui.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/desktop-shell.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/desktop-shell.e2e.py --packaged --offline --high-zoom
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/desktop-dialog-crash.e2e.py --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/desktop-dialog-crash.e2e.py --packaged --restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload signed candidate for acceptance
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: businessos-windows-signed-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            dist-desktop/BusinessOS Setup *.exe
+            dist-desktop/win-unpacked/BusinessOS.exe
+            dist-desktop/desktop-build.json
+          if-no-files-found: error
+          compression-level: 0

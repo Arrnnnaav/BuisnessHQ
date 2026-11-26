@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { createContext, useContext, useState } from "react";
+import { BrowserRouter, createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider, Routes } from "react-router-dom";
 import { SignIn } from "../core/auth/SignIn.jsx";
 import { session } from "../services/api.js";
 import { AppShell } from "../layouts/AppShell.jsx";
@@ -17,10 +17,48 @@ import { ConnectionsPage } from "../core/connections/ConnectionsPage.jsx";
 import { TestLabPage } from "../core/test-lab/TestLabPage.jsx";
 import { ActivityPage } from "../core/activity/ActivityPage.jsx";
 import { SettingsPage } from "../core/settings/SettingsPage.jsx";
+import { PointAIGuidePage } from "../core/pointai/PointAIGuidePage.jsx";
+import { PublicBookingPage } from "../core/booking/PublicBookingPage.jsx";
+
+const NavigationContext = createContext(null);
+const RoutedShell = () => <AppShell navigation={useContext(NavigationContext)} badges={{}} company="BusinessOS" />;
+const RoutedApps = () => <AppsPage navigation={useContext(NavigationContext)} />;
+const RoutedMarketplace = () => <MarketplacePage navigation={useContext(NavigationContext)} />;
+const RoutedPlugin = () => <PluginHost navigation={useContext(NavigationContext)} />;
+let authenticatedRouter;
+
+function AuthenticatedApp({ navigation }) {
+  // StrictMode renders components twice in development; reuse one router so it
+  // does not leave a second browser history listener behind.
+  authenticatedRouter ??= createBrowserRouter(createRoutesFromElements(
+    <Route element={<RoutedShell />}>
+      <Route index element={<Navigate to="/home" replace />} />
+      <Route path="/home" element={<HomePage />} />
+      <Route path="/company-brain" element={<CompanyBrainPage />} />
+      <Route path="/needs-you" element={<NeedsYouPage />} />
+      <Route path="/ask" element={<AskPage />} />
+      <Route path="/business-profile" element={<BusinessProfilePage />} />
+      <Route path="/tasks" element={<TasksPage />} />
+      <Route path="/apps" element={<RoutedApps />} />
+      <Route path="/marketplace" element={<RoutedMarketplace />} />
+      <Route path="/connections" element={<ConnectionsPage />} />
+      <Route path="/test-lab" element={<TestLabPage />} />
+      <Route path="/activity" element={<ActivityPage />} />
+      <Route path="/settings" element={<SettingsPage />} />
+      <Route path="/pointai-guide" element={<PointAIGuidePage />} />
+      <Route path="/apps/:pluginId/*" element={<RoutedPlugin />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
+    </Route>
+  ));
+  return <NavigationContext.Provider value={navigation}><RouterProvider router={authenticatedRouter} /></NavigationContext.Provider>;
+}
 
 export function App() {
+  const isPublicBooking = /^\/book\/[a-f0-9-]+$/.test(window.location.pathname);
   const [signedIn, setSignedIn] = useState(() => Boolean(session.get()));
-  const navigation = useNavigation(signedIn);
+  const navigation = useNavigation(signedIn && !isPublicBooking);
+
+  if (isPublicBooking) return <BrowserRouter><Routes><Route path="/book/:ownerId" element={<PublicBookingPage />} /></Routes></BrowserRouter>;
 
   // The server gates every /api/ route behind sign-in, so an expired or missing token
   // means show sign-in rather than an empty shell (plan section 89).
@@ -29,27 +67,5 @@ export function App() {
     return <SignIn onSignedIn={() => { setSignedIn(true); navigation.reload(); }} />;
   }
 
-  return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<AppShell navigation={navigation} badges={{}} company="ABizCreator" />}>
-          <Route index element={<Navigate to="/home" replace />} />
-          <Route path="/home" element={<HomePage />} />
-          <Route path="/company-brain" element={<CompanyBrainPage />} />
-          <Route path="/needs-you" element={<NeedsYouPage />} />
-          <Route path="/ask" element={<AskPage />} />
-          <Route path="/business-profile" element={<BusinessProfilePage />} />
-          <Route path="/tasks" element={<TasksPage />} />
-          <Route path="/apps" element={<AppsPage navigation={navigation} />} />
-          <Route path="/marketplace" element={<MarketplacePage navigation={navigation} />} />
-          <Route path="/connections" element={<ConnectionsPage />} />
-          <Route path="/test-lab" element={<TestLabPage />} />
-          <Route path="/activity" element={<ActivityPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/apps/:pluginId/*" element={<PluginHost navigation={navigation} />} />
-          <Route path="*" element={<Navigate to="/home" replace />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
-  );
+  return <AuthenticatedApp navigation={navigation} />;
 }

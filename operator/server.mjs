@@ -3,10 +3,14 @@ import { readFile } from "node:fs/promises";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseJsonBody } from "../apps/request-body.mjs";
 import { AuditLog } from "../core/runtime/index.mjs";
 import { PluginRegistry, PublishingPipeline, TenantManager, ReviewQueue, FIRST_PARTY_PACKAGES, generateSigningKeys, pluginAnalytics, operatorRecommendations, importRepository } from "../control-plane/index.mjs";
 import { FirstPartyPackageRegistry } from "../core/packages/package-registry.mjs";
 import { MIN_OPERATOR_TOKEN_LENGTH, validateOperatorToken } from "./token-policy.mjs";
+import { createStorageFactory } from "../core/storage/index.mjs";
+
+createStorageFactory();
 
 // BusinessOS Operator — our console, not a customer's (ruling R6).
 //
@@ -62,11 +66,7 @@ const json = (res, data, status = 200) => {
   res.end(JSON.stringify(data));
 };
 
-const body = async (req) => {
-  let data = "";
-  for await (const chunk of req) { data += chunk; if (data.length > 5_000_000) throw new Error("Request body is too large"); }
-  try { return data ? JSON.parse(data) : {}; } catch { throw new Error("Request body must be valid JSON"); }
-};
+const body = (req) => parseJsonBody(req, 5_000_000);
 
 // Constant-time comparison so the token cannot be recovered by timing the response.
 const authorized = (req) => {
@@ -223,4 +223,4 @@ const studioCache = new Map();
 
 const port = Number(process.env.OPERATOR_PORT ?? 4180);
 const host = process.env.OPERATOR_HOST ?? "127.0.0.1";
-server.listen(port, host, () => console.log(`BusinessOS Operator: http://${host}:${port}`));
+server.listen(port, host, () => console.log(`BusinessOS Operator: http://${host}:${server.address().port}`));

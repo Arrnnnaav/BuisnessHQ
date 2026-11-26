@@ -1,0 +1,81 @@
+{
+  "id": "openai_ads",
+  "name": "OpenAI Ads (ChatGPT Ads)",
+  "version": "1.0.0",
+  "description": "Read-only OpenAI Ads account and campaign preview",
+  "author": {
+    "name": "BusinessOS Team",
+    "email": "team@businessos.example.com"
+  },
+  "license": "MIT",
+  "businessos": {
+    "minVersion": "0.1.0",
+    "testedUpTo": "0.1.0",
+    "release": {
+      "stage": "preview",
+      "customerAvailable": true,
+      "requiredIntegrations": ["openai_ads"],
+      "limitation": "Account and campaign reads only; team runs, reporting and campaign writes await provider acceptance."
+    },
+    "ui": {
+      "showInDashboard": true,
+      "settingsPage": true,
+      "navigationItem": true,
+      "widgets": [
+        {
+          "name": "openai-ads-overview",
+          "description": "Connected account overview",
+          "position": "top",
+          "size": "medium"
+        },
+        {
+          "name": "openai-ads-campaigns",
+          "description": "Read-only campaign list",
+          "position": "bottom",
+          "size": "large"
+        }
+      ]
+    }
+  },
+  "dependencies": [],
+  "peerDependencies": [
+    "analytics",
+    "campaigns",
+    "content"
+  ],
+  "permissions": {
+    "required": ["read:openai_ads"],
+    "optional": []
+  },
+  "fileStructure": {
+    "agents": "agents/",
+    "skills": "skills/",
+    "workflows": "workflows/",
+    "services": "services/",
+    "scripts": "scripts/"
+  },
+  "scripts": {
+    "install": "node scripts/install.js",
+    "uninstall": "node scripts/uninstall.js",
+    "update": "node scripts/update.js",
+    "healthCheck": "node scripts/health-check.js"
+  },
+  "assets": {
+    "icon": "/assets/icons/openai-ads.svg",
+    "screenshots": [
+      "/assets/screenshots/openai-ads-dashboard.png",
+      "/assets/screenshots/openai-ads-campaigns.png"
+    ]
+  },
+  "keywords": [
+    "businessos",
+    "plugin",
+    "openai",
+    "chatgpt",
+    "ads",
+    "advertising",
+    "ai-ads",
+    "conversational-ads"
+  ],
+  "category": "growth"
+}
