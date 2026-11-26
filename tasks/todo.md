@@ -11,6 +11,42 @@
 
 Evidence: [desktop feature and agent audit](../docs/DESKTOP_FEATURE_AGENT_AUDIT.md) and [local laptop deployment guide](../docs/LOCAL_LAPTOP_DEPLOYMENT.md).
 
+## Complete small-business operating system expansion (2026-11-26)
+
+Approved scope: [capability map](../CAPABILITY_MAP.md). Current module contract: [financial-core specification](../SPEC-financial-core.md).
+
+### Financial core
+
+- [ ] Implement tenant-scoped ledger initialization, account creation, balanced idempotent posting, trial balance, restart and integrity verification.
+  - Acceptance: integer-minor-unit entries post exactly once with ordered sequences; cross-tenant and corrupt/tampered state fail closed.
+  - Verify: `node --test tests/ledger-store.test.mjs`.
+  - Files: `core/accounting/ledger-integrity.mjs`, `core/accounting/ledger-store.mjs`, `tests/ledger-store.test.mjs`, `core/runtime/index.mjs`.
+- [ ] Add linked reversals, inactive-account enforcement and locked fiscal periods.
+  - Acceptance: posted entries never mutate; one reversal is allowed; locked dates refuse new postings without state change.
+  - Verify: focused ledger tests plus restart/tamper cases.
+- [ ] Add authenticated, owner-scoped, paginated ledger APIs with boundary validation and audit events.
+  - Acceptance: accounts, entries and trial balance are tenant-isolated; mutations have stable error/idempotency behavior.
+  - Verify: focused real-server API test.
+- [ ] Include ledger state in encrypted backup/restore and owner export, then add the Accounting workspace.
+  - Acceptance: representative balances survive restart and restore; the UI exposes accounts, journals, trial balance and integrity state without editing posted history.
+  - Verify: desktop/API tests, dashboard build and browser acceptance.
+
+### Dependent modules
+
+- [ ] Build quote-to-cash: invoice numbering, partial payments, credit notes, overdue tasks, printable export and receivables dashboard.
+- [ ] Build supplier expenses/payables, bank import/reconciliation and core financial statements.
+- [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
+- [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
+- [ ] Build contracts/client portal, communications/calendar and reputation workflows through an optional hosted companion.
+- [ ] Build exact-content approved Facebook, Instagram, LinkedIn and Google Business publishing with scheduling and provider reconciliation.
+- [ ] Build roles, mobile/multi-device sync and consolidated business insights after transactional hosted storage is accepted.
+
+### Checkpoint after each module
+
+- [ ] Focused behavior, failure, ownership, concurrency and restart tests pass.
+- [ ] Full `npm test`, `npm run test:desktop`, `npm run lint` and `npm run build` pass before the module is promoted.
+- [ ] Desktop package verification and recipient-laptop acceptance are refreshed for a release candidate.
+
 ## 1. Atomic state snapshots
 - [x] Add a shared JSON writer with unique temporary files, serialized same-process writes, flushed contents and error cleanup.
 - [x] Route the foundation stores listed in the build progress report through it without changing file formats.

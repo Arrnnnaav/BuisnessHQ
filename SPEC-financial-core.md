@@ -2,7 +2,7 @@
 
 **Module:** `financial-core`
 
-**Status:** draft for owner review
+**Status:** approved 26 November 2026
 
 **Capability map:** [CAPABILITY_MAP.md](CAPABILITY_MAP.md)
 

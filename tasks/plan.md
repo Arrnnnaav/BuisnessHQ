@@ -14,6 +14,14 @@ The immediate release target is now a dependable, private/local Windows handoff,
 
 Ordered work: verify the exact portable artifact across the core owner journey; inventory every app, agent and research source with honest readiness boundaries; run the unchanged local package gate; then perform the final acceptance checklist on a separate Windows laptop. Hosted identity, subscriptions, public intake and provider webhooks are separate expansions and do not block the private single-laptop milestone.
 
+## Complete small-business operating system expansion (2026-11-26)
+
+The approved module boundaries and dependency order are in `CAPABILITY_MAP.md`. Each module gets an approved `SPEC-<module>.md` before implementation. `financial-core` is first because invoices, expenses, POS, inventory valuation and financial reporting must share one immutable money and posting contract.
+
+Implementation order: financial ledger foundation → quote-to-cash → payables and reports → POS and inventory → job costing and recurrence → hosted client access and communications → approval-gated social publishing → team/mobile sync → consolidated insights. Every slice remains local-first, owner-scoped, backup-compatible and independently revertible. Provider effects remain disabled until their exact-content approval, idempotency and reconciliation paths pass tests.
+
+Financial checkpoints: establish the immutable ledger store; add reversals and period locks; expose authenticated paginated APIs; include ledger data in encrypted recovery/export; then build the owner UI. The first store slice must prove exact integer balance, tenant isolation, idempotency, concurrency, restart and tamper detection before any invoice or POS record posts to it.
+
 ## Feature-by-feature queue (2026-10-18)
 
 The ordered inventory and research log live in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`. For each feature: verify the current code, inspect current company/product and repository evidence with REA, implement one vertical slice, run focused and E2E checks, record remaining gaps. Do not claim competitor parity from a marketing page or local tests as live-provider acceptance.
