@@ -17,13 +17,15 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Current module contract:
 
 ### Financial core
 
-- [ ] Implement tenant-scoped ledger initialization, account creation, balanced idempotent posting, trial balance, restart and integrity verification.
+- [x] Implement tenant-scoped ledger initialization, account creation, balanced idempotent posting, trial balance, restart and integrity verification.
   - Acceptance: integer-minor-unit entries post exactly once with ordered sequences; cross-tenant and corrupt/tampered state fail closed.
   - Verify: `node --test tests/ledger-store.test.mjs`.
   - Files: `core/accounting/ledger-integrity.mjs`, `core/accounting/ledger-store.mjs`, `tests/ledger-store.test.mjs`, `core/runtime/index.mjs`.
-- [ ] Add linked reversals, inactive-account enforcement and locked fiscal periods.
+  - Evidence: implemented in `831fabd`; focused and foundation gates pass on 2026-11-26.
+- [x] Add linked reversals, inactive-account enforcement and locked fiscal periods.
   - Acceptance: posted entries never mutate; one reversal is allowed; locked dates refuse new postings without state change.
   - Verify: focused ledger tests plus restart/tamper cases.
+  - Evidence: 11 focused ledger cases and the full foundation gate pass on 2026-11-26.
 - [ ] Add authenticated, owner-scoped, paginated ledger APIs with boundary validation and audit events.
   - Acceptance: accounts, entries and trial balance are tenant-isolated; mutations have stable error/idempotency behavior.
   - Verify: focused real-server API test.

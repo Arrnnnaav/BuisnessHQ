@@ -47,18 +47,66 @@ function assertOwner(ownerId) {
   if (typeof ownerId !== "string" || !ownerId || ownerId.length > 200) throw new Error("A valid ledger owner is required");
 }
 
+function assertOpenPeriod(ledger, accountingDate) {
+  if (ledger.periods.some((period) => accountingDate >= period.from && accountingDate <= period.to)) throw new Error("Accounting date is inside a locked accounting period");
+}
+
+function appendJournal(ledger, ownerId, input, now, { reversalOf = null, requireActiveAccounts = true } = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Journal details are required");
+  const normalized = {
+    accountingDate: date(input.accountingDate),
+    description: text(input.description, "Journal description", 1000),
+    sourceReference: text(input.sourceReference, "Source reference", 200),
+    idempotencyKey: text(input.idempotencyKey, "Idempotency key", 200),
+    functionalCurrency: ledger.functionalCurrency,
+  };
+  if (!Array.isArray(input.lines) || input.lines.length < 2 || input.lines.length > 1000) throw new Error("A journal requires 2 to 1000 lines");
+  const byId = new Map(ledger.accounts.map((account) => [account.id, account]));
+  let debitMinor = 0; let creditMinor = 0;
+  normalized.lines = input.lines.map((line, index) => {
+    const account = byId.get(line?.accountId);
+    if (!account) throw new Error("Every journal line requires an active owner account");
+    if (!SIDES.has(line.side)) throw new Error("Journal side must be debit or credit");
+    if (!Number.isSafeInteger(line.amountMinor) || line.amountMinor <= 0) throw new Error("Journal amounts must be positive whole minor units");
+    if (line.side === "debit") debitMinor += line.amountMinor; else creditMinor += line.amountMinor;
+    if (!Number.isSafeInteger(debitMinor) || !Number.isSafeInteger(creditMinor)) throw new Error("Journal amount is too large");
+    return { lineNumber: index + 1, accountId: account.id, side: line.side, amountMinor: line.amountMinor };
+  });
+  if (debitMinor <= 0 || debitMinor !== creditMinor) throw new Error("Journal debits and credits must balance exactly");
+  const requestDigest = journalRequestDigest(normalized);
+  const existing = ledger.entries.find((entry) => entry.idempotencyKey === normalized.idempotencyKey);
+  if (existing) {
+    if (existing.requestDigest !== requestDigest || (existing.reversalOf ?? null) !== reversalOf) throw Object.assign(new Error("Idempotency key already refers to a different journal"), { status: 409 });
+    return existing;
+  }
+  assertOpenPeriod(ledger, normalized.accountingDate);
+  if (requireActiveAccounts && normalized.lines.some((line) => !byId.get(line.accountId).isActive)) throw new Error("Every journal line requires an active owner account");
+  const entry = {
+    id: randomUUID(), ownerId, sequence: ledger.nextSequence, ...normalized, totalMinor: debitMinor,
+    requestDigest, previousDigest: ledger.integrityHead, createdAt: now, createdBy: ownerId,
+    ...(reversalOf ? { reversalOf } : {}),
+  };
+  entry.integrityDigest = journalIntegrityDigest(entry, entry.previousDigest);
+  ledger.entries.push(entry); ledger.nextSequence++; ledger.integrityHead = entry.integrityDigest; ledger.updatedAt = entry.createdAt;
+  return entry;
+}
+
 function validateLoadedState(state) {
   if (!state || state.schemaVersion !== SCHEMA_VERSION || !Array.isArray(state.ledgers)) throw new Error("Invalid ledger state");
   const owners = new Set();
   for (const ledger of state.ledgers) {
     assertOwner(ledger.ownerId);
-    if (owners.has(ledger.ownerId) || typeof ledger.functionalCurrency !== "string" || !Array.isArray(ledger.accounts) || !Array.isArray(ledger.entries) || !Number.isSafeInteger(ledger.nextSequence) || ledger.nextSequence !== ledger.entries.length + 1) throw new Error("Invalid or duplicate ledger state");
+    if (owners.has(ledger.ownerId) || typeof ledger.functionalCurrency !== "string" || !Array.isArray(ledger.accounts) || !Array.isArray(ledger.periods) || !Array.isArray(ledger.entries) || !Number.isSafeInteger(ledger.nextSequence) || ledger.nextSequence !== ledger.entries.length + 1) throw new Error("Invalid or duplicate ledger state");
     currencyDigits(ledger.functionalCurrency);
     owners.add(ledger.ownerId);
     const accountIds = new Set(); const accountCodes = new Set();
     for (const account of ledger.accounts) {
       if (!account?.id || accountIds.has(account.id) || accountCodes.has(account.code) || !ACCOUNT_TYPES.has(account.type) || typeof account.isActive !== "boolean") throw new Error("Invalid ledger account state");
       accountIds.add(account.id); accountCodes.add(account.code);
+    }
+    for (const [index, period] of ledger.periods.entries()) {
+      try { date(period?.from, "Period start"); date(period?.to, "Period end"); } catch { throw new Error("Invalid locked period state"); }
+      if (period.from > period.to || typeof period.reason !== "string" || !period.reason || ledger.periods.some((other, otherIndex) => otherIndex < index && period.from <= other.to && period.to >= other.from)) throw new Error("Invalid locked period state");
     }
     const integrity = verifyJournalChain(ledger.entries, ledger.integrityHead ?? null);
     if (!integrity.valid) throw new Error(`Ledger integrity check failed at sequence ${integrity.sequence}`);
@@ -76,6 +124,7 @@ function validateLoadedState(state) {
       if (debitMinor <= 0 || debitMinor !== creditMinor || entry.totalMinor !== debitMinor || entry.requestDigest !== journalRequestDigest(entry)) throw new Error("Invalid ledger journal state");
       entryIds.add(entry.id); idempotencyKeys.add(entry.idempotencyKey);
     }
+    for (const entry of ledger.entries) if (entry.reversalOf && (!entryIds.has(entry.reversalOf) || ledger.entries.find((item) => item.id === entry.reversalOf)?.reversalOf || ledger.entries.filter((item) => item.reversalOf === entry.reversalOf).length !== 1)) throw new Error("Invalid ledger reversal state");
   }
   return state;
 }
@@ -150,45 +199,68 @@ export class LedgerStore {
     return clone((ledger?.accounts ?? []).filter((item) => includeInactive || item.isActive).sort((a, b) => a.code.localeCompare(b.code)));
   }
 
+  async setAccountActive(ownerId, accountId, isActive) {
+    assertOwner(ownerId);
+    if (typeof isActive !== "boolean") throw new Error("Account active status must be true or false");
+    return this.#commit((ledgers) => {
+      const ledger = ledgerFor(ledgers, ownerId);
+      if (!ledger) throw new Error("Ledger is not initialized");
+      const account = ledger.accounts.find((item) => item.id === accountId);
+      if (!account) throw new Error("Account was not found");
+      if (account.isActive === isActive) return account;
+      const now = this.clock();
+      account.isActive = isActive; account.revision++; account.updatedAt = now; account.updatedBy = ownerId; ledger.updatedAt = now;
+      return account;
+    });
+  }
+
+  async lockPeriod(ownerId, input) {
+    assertOwner(ownerId);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Locked period details are required");
+    const from = date(input.from, "Period start"); const to = date(input.to, "Period end");
+    if (from > to) throw new Error("Period start must be on or before period end");
+    const reason = text(input.reason, "Lock reason", 500);
+    return this.#commit((ledgers) => {
+      const ledger = ledgerFor(ledgers, ownerId);
+      if (!ledger) throw new Error("Ledger is not initialized");
+      if (ledger.periods.some((period) => from <= period.to && to >= period.from)) throw new Error("Locked period overlaps an existing locked period");
+      const now = this.clock();
+      const period = { id: randomUUID(), from, to, reason, lockedAt: now, lockedBy: ownerId };
+      ledger.periods.push(period); ledger.periods.sort((a, b) => a.from.localeCompare(b.from)); ledger.updatedAt = now;
+      return period;
+    });
+  }
+
   async post(ownerId, input) {
     assertOwner(ownerId);
     return this.#commit((ledgers) => {
       const ledger = ledgerFor(ledgers, ownerId);
       if (!ledger) throw new Error("Ledger is not initialized");
-      if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Journal details are required");
-      const normalized = {
-        accountingDate: date(input.accountingDate),
-        description: text(input.description, "Journal description", 1000),
-        sourceReference: text(input.sourceReference, "Source reference", 200),
-        idempotencyKey: text(input.idempotencyKey, "Idempotency key", 200),
-        functionalCurrency: ledger.functionalCurrency,
+      return appendJournal(ledger, ownerId, input, this.clock());
+    });
+  }
+
+  async reverse(ownerId, entryId, input) {
+    assertOwner(ownerId);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Reversal details are required");
+    const accountingDate = date(input.accountingDate); const reason = text(input.reason, "Reversal reason", 500); const idempotencyKey = text(input.idempotencyKey, "Idempotency key", 200);
+    return this.#commit((ledgers) => {
+      const ledger = ledgerFor(ledgers, ownerId);
+      if (!ledger) throw new Error("Ledger is not initialized");
+      const original = ledger.entries.find((entry) => entry.id === entryId);
+      if (!original) throw new Error("Journal was not found");
+      if (original.reversalOf) throw new Error("A reversal cannot reverse a reversal");
+      if (accountingDate < original.accountingDate) throw new Error("A reversal cannot be dated before the original journal");
+      const reversalInput = {
+        accountingDate,
+        description: `Reversal: ${reason}`,
+        sourceReference: `reversal:${original.id}`,
+        idempotencyKey,
+        lines: original.lines.map((line) => ({ accountId: line.accountId, side: line.side === "debit" ? "credit" : "debit", amountMinor: line.amountMinor })),
       };
-      if (!Array.isArray(input.lines) || input.lines.length < 2 || input.lines.length > 1000) throw new Error("A journal requires 2 to 1000 lines");
-      const byId = new Map(ledger.accounts.map((account) => [account.id, account]));
-      let debitMinor = 0; let creditMinor = 0;
-      normalized.lines = input.lines.map((line, index) => {
-        const account = byId.get(line?.accountId);
-        if (!account || !account.isActive) throw new Error("Every journal line requires an active owner account");
-        if (!SIDES.has(line.side)) throw new Error("Journal side must be debit or credit");
-        if (!Number.isSafeInteger(line.amountMinor) || line.amountMinor <= 0) throw new Error("Journal amounts must be positive whole minor units");
-        if (line.side === "debit") debitMinor += line.amountMinor; else creditMinor += line.amountMinor;
-        if (!Number.isSafeInteger(debitMinor) || !Number.isSafeInteger(creditMinor)) throw new Error("Journal amount is too large");
-        return { lineNumber: index + 1, accountId: account.id, side: line.side, amountMinor: line.amountMinor };
-      });
-      if (debitMinor <= 0 || debitMinor !== creditMinor) throw new Error("Journal debits and credits must balance exactly");
-      const requestDigest = journalRequestDigest(normalized);
-      const existing = ledger.entries.find((entry) => entry.idempotencyKey === normalized.idempotencyKey);
-      if (existing) {
-        if (existing.requestDigest !== requestDigest) throw Object.assign(new Error("Idempotency key already refers to a different journal"), { status: 409 });
-        return existing;
-      }
-      const entry = {
-        id: randomUUID(), ownerId, sequence: ledger.nextSequence, ...normalized, totalMinor: debitMinor,
-        requestDigest, previousDigest: ledger.integrityHead, createdAt: this.clock(), createdBy: ownerId,
-      };
-      entry.integrityDigest = journalIntegrityDigest(entry, entry.previousDigest);
-      ledger.entries.push(entry); ledger.nextSequence++; ledger.integrityHead = entry.integrityDigest; ledger.updatedAt = entry.createdAt;
-      return entry;
+      const prior = ledger.entries.find((entry) => entry.reversalOf === original.id);
+      if (prior && prior.idempotencyKey !== idempotencyKey) throw Object.assign(new Error("Journal is already reversed"), { status: 409 });
+      return appendJournal(ledger, ownerId, reversalInput, this.clock(), { reversalOf: original.id, requireActiveAccounts: false });
     });
   }
 

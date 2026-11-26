@@ -156,3 +156,64 @@ test("rejects malformed journal state even if its integrity digest is recomputed
     await assert.rejects(() => malformed.load(), /Invalid ledger journal state/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("deactivates accounts without deleting history and blocks new postings", async () => {
+  const { root, store, initialized } = await fixture();
+  try {
+    const posted = await store.post(owner, sale(initialized));
+    const cash = initialized.accounts.find((item) => item.code === "1000");
+    const inactive = await store.setAccountActive(owner, cash.id, false);
+    assert.equal(inactive.isActive, false);
+    assert.equal(inactive.revision, 2);
+    assert.equal(store.listAccounts(owner).some((item) => item.id === cash.id), false);
+    assert.equal(store.listAccounts(owner, { includeInactive: true }).some((item) => item.id === cash.id), true);
+    assert.equal(store.listEntries(owner).data[0].id, posted.id);
+    await assert.rejects(() => store.post(owner, sale(initialized, { idempotencyKey: "sale:inactive" })), /active owner account/);
+    await store.setAccountActive(owner, cash.id, true);
+    assert.equal(store.listAccounts(owner).find((item) => item.id === cash.id).revision, 3);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("locks accounting periods and rejects postings or reversals inside them", async () => {
+  const { root, store, initialized } = await fixture();
+  try {
+    const posted = await store.post(owner, sale(initialized));
+    const period = await store.lockPeriod(owner, { from: "2026-11-01", to: "2026-11-30", reason: "Month closed" });
+    assert.equal(period.reason, "Month closed");
+    assert.equal((await store.post(owner, sale(initialized))).id, posted.id);
+    await assert.rejects(() => store.post(owner, sale(initialized, { idempotencyKey: "sale:locked" })), /locked accounting period/);
+    await assert.rejects(() => store.reverse(owner, posted.id, { accountingDate: "2026-11-30", reason: "Error", idempotencyKey: "reverse:locked" }), /locked accounting period/);
+    await assert.rejects(() => store.lockPeriod(owner, { from: "2026-11-15", to: "2026-12-15", reason: "Overlap" }), /overlaps/);
+    const december = await store.post(owner, sale(initialized, { accountingDate: "2026-12-01", sourceReference: "sale:dec", idempotencyKey: "sale:dec" }));
+    assert.equal(december.sequence, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("reverses a posted journal exactly once without mutating the original", async () => {
+  const { root, stateFile, store, initialized } = await fixture();
+  try {
+    const original = await store.post(owner, sale(initialized));
+    const snapshot = structuredClone(original);
+    const input = { accountingDate: "2026-12-02", reason: "Customer refund", idempotencyKey: "reverse:sale:1" };
+    await assert.rejects(() => store.reverse(owner, original.id, { ...input, accountingDate: "2026-11-25", idempotencyKey: "reverse:before" }), /before the original/);
+    const reversal = await store.reverse(owner, original.id, input);
+    const replay = await store.reverse(owner, original.id, structuredClone(input));
+    assert.equal(replay.id, reversal.id);
+    assert.equal(reversal.reversalOf, original.id);
+    assert.deepEqual(reversal.lines.map((line) => line.side), ["credit", "debit"]);
+    assert.deepEqual(store.listEntries(owner).data[0], snapshot);
+    await assert.rejects(() => store.reverse(owner, original.id, { ...input, idempotencyKey: "reverse:again" }), /already reversed/);
+    await assert.rejects(() => store.reverse(owner, reversal.id, { ...input, idempotencyKey: "reverse:a-reversal" }), /cannot reverse a reversal/);
+    const balance = store.trialBalance(owner);
+    assert.equal(balance.totalDebitsMinor, balance.totalCreditsMinor);
+    assert.equal(balance.accounts.every((account) => account.balanceMinor === 0), true);
+    assert.equal(store.verifyIntegrity(owner).valid, true);
+    await store.lockPeriod(owner, { from: "2026-12-01", to: "2026-12-31", reason: "December closed" });
+    assert.equal((await store.reverse(owner, original.id, structuredClone(input))).id, reversal.id);
+    const reloaded = new LedgerStore({ stateFile });
+    await reloaded.load();
+    assert.equal(reloaded.listEntries(owner).data.length, 2);
+    assert.equal(reloaded.verifyIntegrity(owner).valid, true);
+    await assert.rejects(() => reloaded.reverse(owner, original.id, { ...input, idempotencyKey: "reverse:after-restart" }), /already reversed/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
