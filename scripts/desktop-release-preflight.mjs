@@ -5,7 +5,21 @@ import { fileURLToPath } from "node:url";
 import { verifyDesktopPackage } from "./verify-desktop-package.mjs";
 import { desktopGitState } from "./desktop-build-inputs.mjs";
 
-const acceptanceChecks = ["installedGui", "backupRestore", "upgradePreservedData", "publisherVerified", "supportAndUpdatePublished"];
+export const acceptanceChecks = [
+  "installedGui",
+  "accountAccessAndRecovery",
+  "backupRestore",
+  "upgradePreservedData",
+  "ordinaryUninstallPreservedData",
+  "offlineReconnect",
+  "singleInstanceLock",
+  "unexpectedExitRecovery",
+  "highZoomAndKeyboard",
+  "diagnosticsExport",
+  "publisherVerified",
+  "installedExecutableVerified",
+  "supportAndUpdatePublished",
+];
 
 export function authenticodeStatus(path, { platform = process.platform, run = execFileSync } = {}) {
   if (platform !== "win32") return "Unavailable";
@@ -46,6 +60,11 @@ export async function desktopReleasePreflight({ root = resolve("."), signatureSt
     try {
       const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
       if (receipt.installerSha256 !== sha256) errors.push("Desktop acceptance receipt does not match this installer SHA-256.");
+      if (receipt.schemaVersion !== 2) errors.push("Desktop acceptance receipt schema version must be 2.");
+      if (!buildSource?.sourceCommit || receipt.sourceCommit !== buildSource.sourceCommit) errors.push("Desktop acceptance receipt source commit does not match the packaged source.");
+      if (receipt.cleanMachine !== true) errors.push("Desktop acceptance receipt must attest testing on a clean machine.");
+      if (typeof receipt.windowsVersion !== "string" || !receipt.windowsVersion.trim()) errors.push("Desktop acceptance receipt needs the tested Windows version and build.");
+      if (typeof receipt.testEnvironment !== "string" || !receipt.testEnvironment.trim()) errors.push("Desktop acceptance receipt needs a test environment description.");
       if (!receipt.testedAt || !Number.isFinite(Date.parse(receipt.testedAt)) || !receipt.tester?.trim()) errors.push("Desktop acceptance receipt needs a test date and tester.");
       for (const check of acceptanceChecks) if (receipt.checks?.[check] !== true) errors.push(`Desktop acceptance incomplete: ${check}.`);
     } catch { errors.push("Desktop acceptance receipt is invalid JSON."); }

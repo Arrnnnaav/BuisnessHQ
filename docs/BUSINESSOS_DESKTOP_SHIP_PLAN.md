@@ -106,6 +106,8 @@ Do not send certificate files, private keys, passwords or customer backups in ch
 - [ ] Test offline/reconnect, second-instance lock, high zoom, unexpected local-server exit, support diagnostics and a customer-sized workspace. Record defects and retest after fixes.
 - [ ] Complete the acceptance receipt for the **exact installer SHA-256** only after the checks actually pass. Run `npm run release:desktop` from the matching clean source revision and resolve every gate. Rebuilding requires a new hash and renewed acceptance.
 
+Execute the evidence contract in [Windows desktop acceptance](DESKTOP_ACCEPTANCE.md); its schema 2 receipt binds the clean-machine environment, packaged source commit and full installed-owner journey to the exact installer.
+
 **Done when:** release preflight reports `PASS`, the signer is independently verified, and signed artifacts, test evidence, restore/rollback steps and acceptance receipt are retained. An unsigned test installer is not a release candidate.
 
 ### Step 7 — Run a controlled single-machine pilot, if chosen

@@ -366,22 +366,7 @@ The isolated business demo passed against the current source. The research brows
 3. On a clean supported Windows account, install the **signed** installer and create a workspace. Sign in, create a contact and task, close and reopen the app, and confirm both records remain. Check that the app starts offline, handles a second launch, and can reconnect to any included external provider.
 4. In Settings, create an encrypted `.bos` backup with a password stored separately. On a second clean machine, use **Restore from an encrypted backup** on the sign-in screen and follow [the restore drill](RUNTIME_BACKUP.md), then sign in and verify the contact, task and connected credential. Rotate the recovery code after restoring. Record the time required. Also exercise the offline recovery path if damaged data prevents the app from starting.
 5. Install the next signed version over the existing one and verify the workspace and backup still work. Check uninstall behavior and document how the owner keeps or removes their local data. Publish release notes and a support route for failed updates and recovery.
-6. Record the exact installer's SHA-256 and the acceptance checks in `dist-desktop/desktop-acceptance.json`:
-
-```json
-{
-  "installerSha256": "SHA-256 of the signed BusinessOS Setup 0.1.0.exe",
-  "testedAt": "2026-10-22T12:00:00Z",
-  "tester": "Name of the person who performed the checks",
-  "checks": {
-    "installedGui": true,
-    "backupRestore": true,
-    "upgradePreservedData": true,
-    "publisherVerified": true,
-    "supportAndUpdatePublished": true
-  }
-}
-```
+6. Follow [Windows desktop acceptance](DESKTOP_ACCEPTANCE.md), then record the exact installer, source revision, clean test environment and all required acceptance checks in `dist-desktop/desktop-acceptance.json`. The current receipt schema is maintained in that document rather than duplicated here.
 
 Set a check to `true` only after it has passed on the exact signed installer. The receipt is an attestation; the release gate also checks the actual Windows Authenticode signature and hash. Rebuilding or signing changes the hash and invalidates the receipt.
 

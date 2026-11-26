@@ -31,7 +31,31 @@ try {
   const installer = join(root, "dist-desktop/BusinessOS Setup 0.1.0.exe");
   await writeFile(installer, "installer fixture");
   const installerSha256 = createHash("sha256").update("installer fixture").digest("hex");
-  const receipt = { installerSha256, testedAt: "2026-10-22T12:00:00Z", tester: "Release tester", checks: { installedGui: true, backupRestore: true, upgradePreservedData: true, publisherVerified: true, supportAndUpdatePublished: true } };
+  const receipt = {
+    schemaVersion: 2,
+    installerSha256,
+    sourceCommit: commit,
+    testedAt: "2026-10-22T12:00:00Z",
+    tester: "Release tester",
+    windowsVersion: "Windows 11 24H2 build 26100",
+    testEnvironment: "Fresh disposable Windows VM",
+    cleanMachine: true,
+    checks: {
+      installedGui: true,
+      accountAccessAndRecovery: true,
+      backupRestore: true,
+      upgradePreservedData: true,
+      ordinaryUninstallPreservedData: true,
+      offlineReconnect: true,
+      singleInstanceLock: true,
+      unexpectedExitRecovery: true,
+      highZoomAndKeyboard: true,
+      diagnosticsExport: true,
+      publisherVerified: true,
+      installedExecutableVerified: true,
+      supportAndUpdatePublished: true,
+    },
+  };
   assert.equal((await desktopReleasePreflight({ root, signatureStatus: "NotSigned" })).verdict, "BLOCKED");
   assert.match((await desktopReleasePreflight({ root, signatureStatus: "Valid" })).errors.join(" "), /receipt missing/);
   await writeFile(packageFile, JSON.stringify({ ...packageConfig, build: { nsis: { deleteAppDataOnUninstall: true } } }));
@@ -47,6 +71,10 @@ try {
   await writeFile(join(root, "dist-desktop/desktop-build.json"), JSON.stringify(manifest));
   assert.equal((await verifyDesktopPackage(root)).verdict, "PASS");
   assert.equal((await desktopReleasePreflight({ root, signatureStatus: "Valid" })).verdict, "PASS");
+  const legacyReceipt = { installerSha256, testedAt: receipt.testedAt, tester: receipt.tester, checks: { installedGui: true, backupRestore: true, upgradePreservedData: true, publisherVerified: true, supportAndUpdatePublished: true } };
+  await writeFile(join(root, "dist-desktop/desktop-acceptance.json"), JSON.stringify(legacyReceipt));
+  assert.match((await desktopReleasePreflight({ root, signatureStatus: "Valid" })).errors.join(" "), /schema version.*source commit.*clean machine.*Windows version.*accountAccessAndRecovery/i);
+  await writeFile(join(root, "dist-desktop/desktop-acceptance.json"), JSON.stringify(receipt));
   assert.match((await desktopReleasePreflight({ root, signatureStatus: "Valid", gitState: () => ({ commit, clean: false }) })).errors.join(" "), /working tree.*clean/i);
   assert.match((await desktopReleasePreflight({ root, signatureStatus: "Valid", gitState: () => ({ commit: "b".repeat(40), clean: true }) })).errors.join(" "), /source commit/i);
   await writeFile(join(root, "dist-desktop/desktop-build.json"), JSON.stringify({ ...manifest, sourceClean: false }));
