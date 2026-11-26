@@ -2,7 +2,7 @@
 
 **Prepared:** 26 November 2026
 **Purpose:** finish the Windows desktop product, make it useful for small-business owners, and prove that the exact release is safe to deliver.
-**Status:** working plan; the development goal is paused while this plan is reviewed. No unchecked item is a claim that work has been completed.
+**Status:** active implementation plan. Local engineering has reached an unsigned release-candidate checkpoint; external signing, clean-machine acceptance, GitHub CI, pilot and commercial decisions remain open. No unchecked item is a claim that work has been completed.
 
 ## 1. What success means
 
@@ -19,11 +19,11 @@ The broader requested goal also includes dependable **multi-device sync** and a 
 
 ## 2. Current starting point
 
-- An unsigned Windows test installer builds. The current recorded test installer hash is `bbca8436b10113af9dedf28232214adb24b0dbb6bca2bda9206bf74f90eca5bf`; check the manifest again before using any artifact. The release gate currently reports **BLOCKED**.
+- The clean local candidate builds an unsigned Windows test installer. The generated `dist-desktop/desktop-build.json` is the authoritative local record of its source commit and SHA-256; every rebuild changes that evidence. Package integrity, archive-secret, packaged-server and packaged research-browser checks pass. The release gate correctly reports **BLOCKED** because both binaries are unsigned and no clean-machine acceptance receipt exists for the exact hash.
 - Source tests, desktop-core tests and several isolated packaged walkthroughs have passed, including sign-in, recovery, tasks, research-to-quote, event logs and encrypted backup/restore. Some dialogs and network failures were simulated. These do not establish clean-installed-app acceptance.
 - Customer and task sync have passed isolated two-profile experiments. They still need independent security review and testing on two actual installed computers.
-- Live Agent Reach search has returned links and a synthetic lead retained its source in an isolated packaged-server test. The other named projects have format/example or code-inspection evidence, not broad live integration acceptance.
-- The repository has a large mixture of modified and untracked work. Its GitHub `main` branch was not marked protected and had no registered workflows or runs when last checked. The local workflow is not tracked. Do not assume the checkout is reviewed or ready to publish.
+- Live Agent Reach 1.6.0 search has returned schema 1 results and a synthetic lead retained its source. All five research sources now have pinned reviewed revisions, support/privacy guidance and bounded import/connector tests; representative Finder and Scout upstream examples pass as demo data. Clean-machine Agent Reach setup, real pilot relevance and commercial/provider acceptance remain open. See [research source compatibility](RESEARCH_SOURCE_COMPATIBILITY.md).
+- The release candidate is isolated on local branch `release/desktop-0.1-candidate` in coherent local commits and the working tree was clean at the recorded build. The verification workflow is tracked in this candidate. GitHub `main` protection and an actual hosted workflow run remain unverified; do not push, merge or publish until review and release authorization are supplied.
 - A recent snapshot secret scan found **one private-key match** in an untracked generated test workspace under `.tmp/desktop-build-20261126`. The matching test creates a demo key, but the finding and all publishable inputs must be reviewed and a clean scan recorded before publication. Do not publish the generated key or raw scan output. Ignored runtime data and nested archives were outside that scan.
 - Automatic approval review previously rejected recursive removal of `.tmp/desktop-build-20261126` as blocked by policy; it did not state a more specific reason. The directory remains. Do not retry or work around that rejection; resolve its disposition through an authorized process.
 - The system drive was critically low on free space during recent work and later recovered to about 2 GB. Recheck before building or installing. Use an isolated test environment and never reset, inspect unnecessarily, overwrite or delete the owner's `data` workspace.
@@ -168,10 +168,10 @@ Do not send certificate files, private keys, passwords or customer backups in ch
 
 ## 6. Practical work order for the next session
 
-1. Resolve the generated private-key scan finding and the blocked temporary-directory disposition without exposing the key or bypassing policy.
-2. Review and split the accumulated changes into a clean candidate, then run the exact-file/history secret scan and source/desktop tests on that candidate.
-3. Obtain publisher identity, certificate availability, support email and clean Windows test environment from the owner; keep working on independent review while those inputs are pending.
-4. Validate CI on GitHub, build a signed candidate and execute clean-machine acceptance in the order above.
-5. Complete the real research-tool setup/compatibility and two-installed-machine sync security work before advertising those capabilities or declaring the broader goal done.
+1. Obtain publisher identity, certificate availability, support email, clean Windows test environment, second sync machine, pilot audience and commercial offer decisions from the owner.
+2. Independently review the candidate history from `7fe4605` through the current branch head, including authentication, backup, sync, research and release boundaries. Resolve the generated private-key test-workspace disposition through an authorized process without exposing the key or bypassing policy.
+3. Run the tracked verification workflow on the reviewed GitHub commit, configure branch protection, retain the CI run identity and rebuild with the approved signing certificate.
+4. Execute clean-machine installed-app acceptance and create a receipt bound to the newly signed installer hash. Re-run `npm run release:desktop`; never reuse an acceptance receipt after rebuilding.
+5. Complete clean-machine Agent Reach setup, representative real-source research pilots, Maps/provider/legal acceptance and two-installed-machine sync security work before advertising those capabilities or declaring the broader goal done.
 
 No calendar estimate is supplied: scope, reviewer availability, certificate procurement, provider access and pilot recruitment are not yet known. Estimate each step after the owner decisions and source review, and update this plan as evidence changes.
