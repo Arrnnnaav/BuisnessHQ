@@ -39,6 +39,7 @@ export { TaskStore } from "../tasks/task-store.mjs";
 export { LedgerStore } from "../accounting/ledger-store.mjs";
 export { ReceivablesStore } from "../accounting/receivables-store.mjs";
 export { printableInvoice } from "../accounting/printable-invoice.mjs";
+export { calculateIndiaBill, validateGstin } from "../accounting/india-bill-calculator.mjs";
 export { GuideService } from "../guide/guide-service.mjs";
 export { GuideActions } from "../guide/guide-actions.mjs";
 export { CapabilityRecommender } from "../guide/capability-recommender.mjs";

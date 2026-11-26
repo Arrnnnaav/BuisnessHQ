@@ -1,6 +1,6 @@
 # Specification: India billing and recorded sales
 
-**Status:** proposed for owner confirmation
+**Status:** approved by owner on 27 November 2026
 
 ## Objective
 

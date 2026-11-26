@@ -37,8 +37,13 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 
 ### Dependent modules
 
-- [ ] Confirm the India billing contract in [SPEC-india-billing.md](../SPEC-india-billing.md), including GST modes, owner-entered tax applicability and no fabricated IRN/QR data.
-- [ ] Confirm the approved publishing contract in [SPEC-social-publishing.md](../SPEC-social-publishing.md), including exact approval and the hosted-media requirement for image publishing.
+- [x] Confirm the India billing contract in [SPEC-india-billing.md](../SPEC-india-billing.md), including GST modes, owner-entered tax applicability and no fabricated IRN/QR data.
+- [x] Confirm the approved publishing contract in [SPEC-social-publishing.md](../SPEC-social-publishing.md), including exact approval and the hosted-media requirement for image publishing.
+- [x] Confirm consent-based WhatsApp automation in [SPEC-whatsapp-automation.md](../SPEC-whatsapp-automation.md), including opt-in evidence, approved templates, quiet hours and delivery reconciliation.
+- [ ] Build India bill templates, exact GST calculations, immutable issuance, recorded sale journals, print and sales history.
+- [ ] Build shared approved content/media calendar, scheduler and provider reconciliation.
+- [ ] Upgrade Google Business publishing and add Facebook, Instagram and LinkedIn adapters after provider access acceptance.
+- [ ] Build WhatsApp consent, template sync, campaign/reminder scheduling, Cloud API send and webhook receipts.
 
 - [x] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
   - Evidence: owner approved on 2026-11-26.
