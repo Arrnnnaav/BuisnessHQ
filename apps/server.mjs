@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -158,6 +158,8 @@ const tasks = new TaskStore({ stateFile: resolve(dataRoot, "tasks.json") });
 await tasks.load();
 const ledger = new LedgerStore({ stateFile: resolve(dataRoot, "ledger.json") });
 await ledger.load();
+const receivables = new ReceivablesStore({ stateFile: resolve(dataRoot, "receivables.json"), ledger });
+for (const owner of await receivables.load()) await receivables.reconcilePending(owner.ownerId);
 const customerWork = new CustomerWorkStore({ stateFile: resolve(dataRoot, "customer-work.json") }); await customerWork.load();
 const visibility = new VisibilityStore({ stateFile: resolve(dataRoot, "visibility.json") }); await visibility.load();
 const gbp = new GbpAutoPost({ stateFile: resolve(dataRoot, "gbp-posts.json"), tenants, vault, oauth: gbpOAuth, audit, mayPost: (ownerId) => lifecycle.list(ownerId).some((app) => app.pluginId === "google_business" && app.state === "enabled") }); await gbp.load();
@@ -433,6 +435,41 @@ async function handleRequest(req, res) {
       return json(res, result);
     }
 
+    if (url.pathname === "/api/receivables/settings") {
+      if (req.method === "GET") return json(res, receivables.settings(user.id));
+      if (req.method === "PUT") {
+        const result = await receivables.configure(user.id, await body(req));
+        return json(res, auditSavedAction(audit, { action: "receivables.settings-configured", ownerId: user.id }, result));
+      }
+      return json(res, { error: "Unsupported receivables settings action" }, 405);
+    }
+    if (url.pathname === "/api/receivables/invoices" && req.method === "GET") {
+      const integer = (name, fallback) => { const value = url.searchParams.get(name); if (value === null) return fallback; if (!/^\d+$/.test(value)) throw new Error(`${name} must be a nonnegative whole number`); return Number(value); };
+      return json(res, receivables.listInvoices(user.id, { cursor: integer("cursor", 0), limit: integer("limit", 100) }));
+    }
+    if (url.pathname === "/api/receivables/aging" && req.method === "GET") return json(res, receivables.aging(user.id, { asOf: url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10) }));
+    const invoiceIssueRoute = url.pathname.match(/^\/api\/receivables\/invoices\/from-quote\/([^/]+)$/);
+    if (invoiceIssueRoute && req.method === "POST") {
+      const quoteId = decodeURIComponent(invoiceIssueRoute[1]); const quote = customerWork.list(user.id, "quotes").find((item) => item.id === quoteId);
+      if (!quote) return json(res, { error: "Accepted quote not found" }, 404);
+      const result = await receivables.issueFromQuote(user.id, quote, await body(req));
+      return json(res, auditSavedAction(audit, { action: "receivables.invoice-issued", ownerId: user.id, invoiceId: result.id, quoteId, journalId: result.ledgerJournalId }, result), 201);
+    }
+    const receivableInvoiceRoute = url.pathname.match(/^\/api\/receivables\/invoices\/([^/]+)(?:\/(payments|credits))?$/);
+    if (receivableInvoiceRoute) {
+      const invoiceId = decodeURIComponent(receivableInvoiceRoute[1]); const action = receivableInvoiceRoute[2];
+      if (req.method === "GET" && !action) { const result = receivables.invoiceDetail(user.id, invoiceId); return result ? json(res, result) : json(res, { error: "Invoice not found" }, 404); }
+      if (req.method === "POST" && action === "payments") {
+        const result = await receivables.recordPayment(user.id, invoiceId, await body(req));
+        return json(res, auditSavedAction(audit, { action: "receivables.payment-recorded", ownerId: user.id, invoiceId, paymentId: result.id, journalId: result.ledgerJournalId }, result), 201);
+      }
+      if (req.method === "POST" && action === "credits") {
+        const result = await receivables.issueCredit(user.id, invoiceId, await body(req));
+        return json(res, auditSavedAction(audit, { action: "receivables.credit-issued", ownerId: user.id, invoiceId, creditId: result.id, journalId: result.ledgerJournalId }, result), 201);
+      }
+      return json(res, { error: "Unsupported receivables invoice action" }, 405);
+    }
+
     const accountingRoute = url.pathname.match(/^\/api\/accounting(?:\/(ledger|accounts|entries|trial-balance|periods\/lock|integrity))?(?:\/([^/]+))?(?:\/(status|reverse))?$/);
     if (accountingRoute) {
       const [, resource, recordId, action] = accountingRoute;
@@ -481,7 +518,7 @@ async function handleRequest(req, res) {
       const tenant = await tenants.get(user); const brain = await brains.get(user.id);
       audit.record({ action: "workspace.export-generated", ownerId: user.id });
       return json(res, { formatVersion: 1, exportedAt: new Date().toISOString(), owner: { id: user.id, name: user.name, email: user.email },
-        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
+        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
         excluded: ["API keys and OAuth tokens", "passwords and active sessions", "website repository files and uploaded artifacts", "derived semantic embeddings", "operator data and detailed audit fields"] });
     }
     if (url.pathname === "/api/tasks" && req.method === "POST") { const input = await body(req); const task = await tasks.create(user.id, input); return json(res, auditSavedAction(audit, { action: "task.created", ownerId: user.id, taskId: task.id }, task), 201); }

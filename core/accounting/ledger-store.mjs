@@ -199,6 +199,18 @@ export class LedgerStore {
     return clone((ledger?.accounts ?? []).filter((item) => includeInactive || item.isActive).sort((a, b) => a.code.localeCompare(b.code)));
   }
 
+  assertPostingAllowed(ownerId, { accountingDate, accountIds } = {}) {
+    assertOwner(ownerId);
+    const ledger = ledgerFor(this.ledgers, ownerId);
+    if (!ledger) throw new Error("Ledger is not initialized");
+    const postingDate = date(accountingDate, "Accounting date");
+    if (!Array.isArray(accountIds) || accountIds.length < 2 || accountIds.some((accountId) => typeof accountId !== "string")) throw new Error("Posting accounts are required");
+    assertOpenPeriod(ledger, postingDate);
+    const byId = new Map(ledger.accounts.map((account) => [account.id, account]));
+    if (accountIds.some((accountId) => !byId.get(accountId)?.isActive)) throw new Error("Every journal line requires an active owner account");
+    return true;
+  }
+
   async setAccountActive(ownerId, accountId, isActive) {
     assertOwner(ownerId);
     if (typeof isActive !== "boolean") throw new Error("Account active status must be true or false");

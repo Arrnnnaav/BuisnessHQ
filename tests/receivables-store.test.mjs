@@ -66,7 +66,7 @@ test("persists invoices and exact ledger links across restart", async () => {
 
 test("keeps a recoverable pending invoice with its original account mapping when ledger posting fails", async () => {
   let fail = true;
-  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), post: (...args) => fail ? Promise.reject(new Error("synthetic ledger outage")) : ledger.post(...args) });
+  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), assertPostingAllowed: (...args) => ledger.assertPostingAllowed(...args), post: (...args) => fail ? Promise.reject(new Error("synthetic ledger outage")) : ledger.post(...args) });
   const { root, ledger, receivables, ids } = await fixture({ ledgerAdapter: adapter });
   try {
     await assert.rejects(() => receivables.issueFromQuote(owner, acceptedQuote(), issueInput()), /ledger outage/);
@@ -95,6 +95,15 @@ test("rejects draft, foreign-owner, changed-currency and malformed quote snapsho
   const { root, receivables } = await fixture();
   try {
     for (const quote of [acceptedQuote("draft", { status: "draft" }), acceptedQuote("foreign", { tenantId: "other" }), acceptedQuote("usd", { currency: "USD" }), acceptedQuote("bad-total", { totalMinor: 0 })]) await assert.rejects(() => receivables.issueFromQuote(owner, quote, issueInput({ idempotencyKey: quote.id })));
+    assert.equal(receivables.listInvoices(owner).data.length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rejects locked dates before creating a receivable record", async () => {
+  const { root, ledger, receivables } = await fixture();
+  try {
+    await ledger.lockPeriod(owner, { from: "2026-11-01", to: "2026-11-30", reason: "Month closed" });
+    await assert.rejects(() => receivables.issueFromQuote(owner, acceptedQuote(), issueInput()), /locked accounting period/);
     assert.equal(receivables.listInvoices(owner).data.length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -151,7 +160,7 @@ test("reports aging buckets that reconcile to invoice outstanding", async () => 
 
 test("reconciles a payment after an interrupted ledger post", async () => {
   let fail = false;
-  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), post: (...args) => fail ? Promise.reject(new Error("synthetic payment outage")) : ledger.post(...args) });
+  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), assertPostingAllowed: (...args) => ledger.assertPostingAllowed(...args), post: (...args) => fail ? Promise.reject(new Error("synthetic payment outage")) : ledger.post(...args) });
   const { root, ledger, receivables } = await fixture({ ledgerAdapter: adapter });
   try {
     const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput()); fail = true;

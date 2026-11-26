@@ -140,6 +140,7 @@ export class ReceivablesStore {
     if (!input || typeof input !== "object" || Array.isArray(input)) fail("Invoice details are required");
     const issueDate = date(input.issueDate, "Issue date"); const dueDate = date(input.dueDate, "Due date"); if (dueDate < issueDate) fail("Due date cannot be before issue date");
     const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
+    this.ledger.assertPostingAllowed(ownerId, { accountingDate: issueDate, accountIds: [owner.settings.receivableAccountId, owner.settings.revenueAccountId] });
     const requestDigest = digest({ sourceQuoteId: quote.id, approvedHash: quote.approvedHash, issueDate, dueDate, idempotencyKey });
     const staged = await this.#commit((owners) => {
       const current = ownerState(owners, ownerId); const byQuote = current.invoices.find((invoice) => invoice.sourceQuoteId === quote.id); if (byQuote) return byQuote;
@@ -168,6 +169,8 @@ export class ReceivablesStore {
     const accountingDate = date(input.accountingDate, "Payment date"); const amountMinor = input.amountMinor; const method = input.method; const externalReference = optionalText(input.externalReference, "Payment reference"); const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
     if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail("Payment amount must be positive whole minor units");
     if (!PAYMENT_METHODS.has(method) || (method !== "cash" && !externalReference)) fail("Choose a payment method and reference");
+    const currentInvoice = ownerState(this.owners, ownerId)?.invoices.find((item) => item.id === invoiceId);
+    if (currentInvoice) this.ledger.assertPostingAllowed(ownerId, { accountingDate, accountIds: [ownerState(this.owners, ownerId).settings.settlementAccountId, currentInvoice.posting.receivableAccountId] });
     const requestDigest = digest({ invoiceId, accountingDate, amountMinor, method, externalReference, idempotencyKey });
     const staged = await this.#commit((owners) => {
       const owner = ownerState(owners, ownerId); const invoice = owner?.invoices.find((item) => item.id === invoiceId);
@@ -198,6 +201,8 @@ export class ReceivablesStore {
     if (!input || typeof input !== "object" || Array.isArray(input)) fail("Credit note details are required");
     const accountingDate = date(input.accountingDate, "Credit date"); const amountMinor = input.amountMinor; const reason = text(input.reason, "Credit reason", 500); const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
     if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail("Credit amount must be positive whole minor units");
+    const currentInvoice = ownerState(this.owners, ownerId)?.invoices.find((item) => item.id === invoiceId);
+    if (currentInvoice) this.ledger.assertPostingAllowed(ownerId, { accountingDate, accountIds: [currentInvoice.posting.revenueAccountId, currentInvoice.posting.receivableAccountId] });
     const requestDigest = digest({ invoiceId, accountingDate, amountMinor, reason, idempotencyKey });
     const staged = await this.#commit((owners) => {
       const owner = ownerState(owners, ownerId); const invoice = owner?.invoices.find((item) => item.id === invoiceId);
@@ -251,4 +256,17 @@ export class ReceivablesStore {
   }
 
   getInvoice(ownerId, invoiceId) { assertOwner(ownerId); return clone(ownerState(this.owners, ownerId)?.invoices.find((invoice) => invoice.id === invoiceId) ?? null); }
+
+  invoiceDetail(ownerId, invoiceId) {
+    assertOwner(ownerId);
+    const owner = ownerState(this.owners, ownerId); const invoice = owner?.invoices.find((item) => item.id === invoiceId);
+    if (!invoice) return null;
+    return clone({ invoice, payments: owner.payments.filter((item) => item.invoiceId === invoiceId), credits: owner.credits.filter((item) => item.invoiceId === invoiceId) });
+  }
+
+  exportData(ownerId) {
+    assertOwner(ownerId);
+    const owner = ownerState(this.owners, ownerId);
+    return clone(owner ? { currency: owner.currency, settings: owner.settings, invoices: owner.invoices, payments: owner.payments, credits: owner.credits } : { currency: null, settings: null, invoices: [], payments: [], credits: [] });
+  }
 }
