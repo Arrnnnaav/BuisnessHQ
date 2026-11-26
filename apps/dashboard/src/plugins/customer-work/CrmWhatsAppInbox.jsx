@@ -5,6 +5,7 @@ import { hasPublicHttpsOrigin } from "./public-access.js";
 export function CrmWhatsAppInbox({ onDirtyChange = () => {} }) {
   const [config, setConfig] = useState(null);
   const [phoneDraft, setPhoneDraft] = useState(null);
+  const [businessAccountDraft, setBusinessAccountDraft] = useState(null);
   const [secrets, setSecrets] = useState({ accessToken: "", appSecret: "", verifyToken: "" });
   const [messages, setMessages] = useState([]);
   const [drafts, setDrafts] = useState({});
@@ -14,7 +15,7 @@ export function CrmWhatsAppInbox({ onDirtyChange = () => {} }) {
   const refresh = async () => { const [nextConfig, nextMessages] = await Promise.all([api.crmWhatsAppConfig(), api.crmWhatsAppMessages()]); setConfig(nextConfig); setMessages(nextMessages); };
   useEffect(() => { refresh().catch((cause) => setError(cause.message)); }, []);
   useLayoutEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-  useLayoutEffect(() => { onDirtyChange(Object.values(secrets).some(Boolean) || (phoneDraft !== null && phoneDraft !== (config?.phoneNumberId ?? "")) || messages.some((item) => !item.reply && (drafts[item.id] ?? "").trim())); }, [secrets, phoneDraft, config, messages, drafts, onDirtyChange]);
+  useLayoutEffect(() => { onDirtyChange(Object.values(secrets).some(Boolean) || (phoneDraft !== null && phoneDraft !== (config?.phoneNumberId ?? "")) || (businessAccountDraft !== null && businessAccountDraft !== (config?.businessAccountId ?? "")) || messages.some((item) => !item.reply && (drafts[item.id] ?? "").trim())); }, [secrets, phoneDraft, businessAccountDraft, config, messages, drafts, onDirtyChange]);
   const run = async (action, success, { reply = false, disconnect = false } = {}) => {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -41,8 +42,9 @@ export function CrmWhatsAppInbox({ onDirtyChange = () => {} }) {
   return <section className="card stack" aria-label="WhatsApp inbox"><h2>WhatsApp customer replies</h2>
     <p className="muted">Connect your own Meta WhatsApp Cloud API number. When inbound delivery is configured on a reachable deployment, you can review messages and send one reply within the customer service window; outside it, use an approved Meta template in your Meta account.</p>
     {hasPublicHttpsOrigin(window.location.origin) ? <p>Webhook path: <code>/api/crm/whatsapp/webhook/{config.ownerId}</code>. Your deployment must expose this path over public HTTPS before Meta can deliver messages.</p> : <p className="notice">This local workspace cannot receive Meta webhooks. Connecting credentials here does not enable incoming WhatsApp messages; a separately hosted HTTPS service and a tested connection to this workspace are required.</p>}
-    <form className="form-grid profile-form" onSubmit={(event) => { event.preventDefault(); run(async () => { const result = await api.saveCrmWhatsAppConfig({ phoneNumberId: phoneDraft ?? config.phoneNumberId, ...secrets }); if (result?.configured !== true || typeof result.phoneNumberId !== "string") throw new Error("Connection save could not be confirmed. Refresh and check your settings before retrying."); setConfig(result); setPhoneDraft(null); setSecrets({ accessToken: "", appSecret: "", verifyToken: "" }); return result; }, "WhatsApp connection saved."); }}>
+    <form className="form-grid profile-form" onSubmit={(event) => { event.preventDefault(); run(async () => { const result = await api.saveCrmWhatsAppConfig({ phoneNumberId: phoneDraft ?? config.phoneNumberId, businessAccountId: businessAccountDraft ?? config.businessAccountId, ...secrets }); if (result?.configured !== true || typeof result.phoneNumberId !== "string") throw new Error("Connection save could not be confirmed. Refresh and check your settings before retrying."); setConfig(result); setPhoneDraft(null); setBusinessAccountDraft(null); setSecrets({ accessToken: "", appSecret: "", verifyToken: "" }); return result; }, "WhatsApp connection saved."); }}>
       <label>Phone number ID<input required value={phoneDraft ?? config.phoneNumberId ?? ""} disabled={busy} onChange={(event) => setPhoneDraft(event.target.value)} /></label>
+      <label>WhatsApp Business Account ID<input value={businessAccountDraft ?? config.businessAccountId ?? ""} disabled={busy} onChange={(event) => setBusinessAccountDraft(event.target.value)} /><span className="muted">Required to sync approved templates for automation.</span></label>
       {[["accessToken", "System user access token"], ["appSecret", "Meta app secret"], ["verifyToken", "Webhook verification token"]].map(([key, label]) => <label key={key}>{label}<input type="password" autoComplete="off" required={!config.configured} value={secrets[key]} disabled={busy} placeholder={config.configured ? "Leave blank to keep saved value" : "Paste value"} onChange={(event) => setSecrets({ ...secrets, [key]: event.target.value })} /></label>)}
       <button className="btn btn-primary" disabled={busy}>Save WhatsApp connection</button>
     </form>

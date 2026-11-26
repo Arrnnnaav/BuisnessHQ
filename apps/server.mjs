@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WhatsAppAutomationStore, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -31,7 +31,7 @@ import { BusinessProfileOAuth } from "../integrations/google/business-profile/oa
 import { GbpAutoPost } from "../core/gbp/auto-post.mjs";
 import { rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
 import { getReceivedEmail, receivedEmailMatchesAddress, sendCustomerReply, sendIntakeAcknowledgment } from "../integrations/email/resend-client.mjs";
-import { sendWhatsAppReply } from "../integrations/whatsapp/cloud-client.mjs";
+import { listWhatsAppTemplates, sendWhatsAppReply, sendWhatsAppTemplate } from "../integrations/whatsapp/cloud-client.mjs";
 import { searchWithAudit, singleSearchGate } from "../integrations/agent-reach/search.mjs";
 import { parseCsvRows } from "../integrations/harvey/import.mjs";
 import { auditSavedAction } from "../core/runtime/saved-action-audit.mjs";
@@ -162,6 +162,20 @@ const receivables = new ReceivablesStore({ stateFile: resolve(dataRoot, "receiva
 for (const owner of await receivables.load()) await receivables.reconcilePending(owner.ownerId);
 const indiaBilling = new IndiaBillingStore({ stateFile: resolve(dataRoot, "india-billing.json"), ledger });
 for (const owner of await indiaBilling.load()) await indiaBilling.reconcilePending(owner.ownerId);
+const whatsAppAutomation = new WhatsAppAutomationStore({ stateFile: resolve(dataRoot, "whatsapp-automation.json") });
+await whatsAppAutomation.load();
+const runWhatsAppAutomationFor = async (user) => {
+  const tenant = await tenants.get(user); const config = JSON.parse(vault.get(user.id, "crm_whatsapp") ?? "null");
+  if (tenant.profile.externalWritesEnabled !== true) return { submitted: 0, skipped: "external_writes_disabled" };
+  if (!config?.accessToken || !config?.phoneNumberId) return { submitted: 0, skipped: "not_connected" };
+  await whatsAppAutomation.recoverStaleClaims(user.id, { now: new Date().toISOString() });
+  const claims = await whatsAppAutomation.claimDue(user.id, { now: new Date().toISOString() }); const results = [];
+  for (const message of claims) {
+    try { const providerMessageId = await sendWhatsAppTemplate({ accessToken: config.accessToken, phoneNumberId: config.phoneNumberId, message }); results.push(await whatsAppAutomation.markSubmitted(user.id, message.id, message.claimToken, providerMessageId)); }
+    catch (error) { results.push(await whatsAppAutomation.markAttemptFailed(user.id, message.id, message.claimToken, { certain: error.code === "whatsapp.provider_rejected", reason: error.message })); }
+  }
+  return { submitted: results.filter((item) => item.status === "submitted").length, results };
+};
 const customerWork = new CustomerWorkStore({ stateFile: resolve(dataRoot, "customer-work.json") }); await customerWork.load();
 const visibility = new VisibilityStore({ stateFile: resolve(dataRoot, "visibility.json") }); await visibility.load();
 const gbp = new GbpAutoPost({ stateFile: resolve(dataRoot, "gbp-posts.json"), tenants, vault, oauth: gbpOAuth, audit, mayPost: (ownerId) => lifecycle.list(ownerId).some((app) => app.pluginId === "google_business" && app.state === "enabled") }); await gbp.load();
@@ -289,7 +303,7 @@ async function handleRequest(req, res) {
             const result = await customerWork.ingestWhatsApp(ownerId, { providerMessageId: item.id, from: item.from, content: item.text.body, timestamp: item.timestamp });
             if (result.created) { received++; try { await tasks.create(ownerId, { title: `Reply on WhatsApp: ${result.message.from}`, detail: `CRM WhatsApp message ${result.message.id}`, source: "crm", pluginId: "crm" }); } catch (error) { audit.record({ action: "crm.whatsapp-task-failed", ownerId, messageId: result.message.id, reason: error.message }); } }
           }
-          for (const item of value.statuses ?? []) { const result = await customerWork.recordWhatsAppDelivery(ownerId, item.id, item.status); if (result.matched) deliveries++; }
+          for (const item of value.statuses ?? []) { const result = await customerWork.recordWhatsAppDelivery(ownerId, item.id, item.status); if (result.matched) deliveries++; try { await whatsAppAutomation.recordProviderStatus(ownerId, item.id, item.status, item.timestamp ? new Date(Number(item.timestamp) * 1000).toISOString() : new Date().toISOString()); deliveries++; } catch (error) { if (error.status !== 404) throw error; } }
         }
         audit.record({ action: "crm.whatsapp-webhook", ownerId, received, deliveries });
         return json(res, { received, deliveries });
@@ -437,6 +451,17 @@ async function handleRequest(req, res) {
       return json(res, result);
     }
 
+    if (url.pathname === "/api/whatsapp-automation" && req.method === "GET") {
+      const config = JSON.parse(vault.get(user.id, "crm_whatsapp") ?? "null");
+      return json(res, { connected: Boolean(config?.accessToken && config?.phoneNumberId), canSyncTemplates: Boolean(config?.businessAccountId), ...whatsAppAutomation.exportData(user.id) });
+    }
+    if (url.pathname === "/api/whatsapp-automation/settings" && req.method === "PUT") { const result = await whatsAppAutomation.configure(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "whatsapp-automation.configured", ownerId: user.id, enabled: result.enabled }, result)); }
+    if (url.pathname === "/api/whatsapp-automation/templates/sync" && req.method === "POST") { const config = JSON.parse(vault.get(user.id, "crm_whatsapp") ?? "null"); if (!config?.businessAccountId) return json(res, { error: "Add the WhatsApp Business Account ID in Connections first" }, 409); const templates = await listWhatsAppTemplates({ accessToken: config.accessToken, businessAccountId: config.businessAccountId }); const result = await whatsAppAutomation.syncTemplates(user.id, templates); return json(res, auditSavedAction(audit, { action: "whatsapp-automation.templates-synced", ownerId: user.id, count: result.length }, result)); }
+    if (url.pathname === "/api/whatsapp-automation/consents" && req.method === "POST") { const result = await whatsAppAutomation.recordConsent(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "whatsapp-automation.consent-recorded", ownerId: user.id, phone: result.phone, purposes: result.purposes }, result), 201); }
+    if (url.pathname === "/api/whatsapp-automation/opt-outs" && req.method === "POST") { const result = await whatsAppAutomation.optOut(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "whatsapp-automation.opted-out", ownerId: user.id, phone: result.phone }, result), 201); }
+    if (url.pathname === "/api/whatsapp-automation/messages" && req.method === "POST") { const result = await whatsAppAutomation.schedule(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "whatsapp-automation.scheduled", ownerId: user.id, messageId: result.id, sendAt: result.sendAt }, result), 201); }
+    if (url.pathname === "/api/whatsapp-automation/run" && req.method === "POST") { const result = await runWhatsAppAutomationFor(user); return json(res, auditSavedAction(audit, { action: "whatsapp-automation.run", ownerId: user.id, submitted: result.submitted, skipped: result.skipped ?? null }, result)); }
+
     if (url.pathname === "/api/india-billing/settings") {
       if (req.method === "GET") return json(res, indiaBilling.settings(user.id));
       if (req.method === "PUT") { const result = await indiaBilling.configure(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.configured", ownerId: user.id }, result)); }
@@ -554,7 +579,7 @@ async function handleRequest(req, res) {
       const tenant = await tenants.get(user); const brain = await brains.get(user.id);
       audit.record({ action: "workspace.export-generated", ownerId: user.id });
       return json(res, { formatVersion: 1, exportedAt: new Date().toISOString(), owner: { id: user.id, name: user.name, email: user.email },
-        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
+        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), whatsAppAutomation: whatsAppAutomation.exportData(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
         excluded: ["API keys and OAuth tokens", "passwords and active sessions", "website repository files and uploaded artifacts", "derived semantic embeddings", "operator data and detailed audit fields"] });
     }
     if (url.pathname === "/api/tasks" && req.method === "POST") { const input = await body(req); const task = await tasks.create(user.id, input); return json(res, auditSavedAction(audit, { action: "task.created", ownerId: user.id, taskId: task.id }, task), 201); }
@@ -669,15 +694,15 @@ async function handleRequest(req, res) {
     if (url.pathname === "/api/crm/whatsapp/config") {
       if (!crmEnabled(user.id)) return json(res, { error: "Install and enable CRM first" }, 403);
       const config = JSON.parse(vault.get(user.id, "crm_whatsapp") ?? "null");
-      if (req.method === "GET") return json(res, { ownerId: user.id, configured: Boolean(config), phoneNumberId: config?.phoneNumberId ?? "" });
+      if (req.method === "GET") return json(res, { ownerId: user.id, configured: Boolean(config), phoneNumberId: config?.phoneNumberId ?? "", businessAccountId: config?.businessAccountId ?? "" });
       if (req.method === "PUT") {
-        const input = await body(req); const phoneNumberId = String(input.phoneNumberId ?? "").trim();
+        const input = await body(req); const phoneNumberId = String(input.phoneNumberId ?? "").trim(); const businessAccountId = String(input.businessAccountId ?? config?.businessAccountId ?? "").trim();
         const accessToken = String(input.accessToken || config?.accessToken || "").trim();
         const appSecret = String(input.appSecret || config?.appSecret || "").trim();
         const verifyToken = String(input.verifyToken || config?.verifyToken || "").trim();
-        if (!/^\d{5,30}$/.test(phoneNumberId) || !accessToken || !appSecret || !verifyToken || [accessToken, appSecret, verifyToken].some((item) => item.length > 4096)) throw new Error("Enter a phone number ID, system user token, app secret and webhook verification token");
-        await vault.set(user.id, "crm_whatsapp", JSON.stringify({ phoneNumberId, accessToken, appSecret, verifyToken }));
-        return json(res, auditSavedAction(audit, { action: "crm.whatsapp-configured", ownerId: user.id, phoneNumberId }, { ownerId: user.id, configured: true, phoneNumberId }));
+        if (!/^\d{5,30}$/.test(phoneNumberId) || (businessAccountId && !/^\d{5,30}$/.test(businessAccountId)) || !accessToken || !appSecret || !verifyToken || [accessToken, appSecret, verifyToken].some((item) => item.length > 4096)) throw new Error("Enter valid WhatsApp IDs, system user token, app secret and webhook verification token");
+        await vault.set(user.id, "crm_whatsapp", JSON.stringify({ phoneNumberId, businessAccountId, accessToken, appSecret, verifyToken }));
+        return json(res, auditSavedAction(audit, { action: "crm.whatsapp-configured", ownerId: user.id, phoneNumberId }, { ownerId: user.id, configured: true, phoneNumberId, businessAccountId }));
       }
       if (req.method === "DELETE") { await vault.remove(user.id, "crm_whatsapp"); return json(res, auditSavedAction(audit, { action: "crm.whatsapp-disconnected", ownerId: user.id }, { ownerId: user.id, configured: false, phoneNumberId: "" })); }
     }
@@ -1255,10 +1280,21 @@ const backgroundTimer = setInterval(() => {
   }
 }, 15 * 60_000);
 backgroundTimer.unref();
+// Local desktop automation checks exact due times every minute. The durable claim
+// happens before the provider call, so overlapping ticks cannot submit the same row.
+const whatsAppTimer = setInterval(() => {
+  if (shuttingDown) return;
+  for (const user of auth.users.values()) {
+    const work = runWhatsAppAutomationFor(user).catch((error) => audit.record({ action: "whatsapp-automation.tick-failed", ownerId: user.id, reason: error.message }));
+    backgroundJobs.add(work); work.then(() => backgroundJobs.delete(work), () => backgroundJobs.delete(work));
+  }
+}, 60_000);
+whatsAppTimer.unref();
 process.on("message", (message) => {
   if (message?.type !== "businessos.shutdown" || shuttingDown) return;
   shuttingDown = true;
   clearInterval(backgroundTimer);
+  clearInterval(whatsAppTimer);
   server.close(async () => {
     // Socket closure alone does not mean a handler or background job finished writing.
     while (activeHandlers.size || backgroundJobs.size) await Promise.allSettled([...activeHandlers, ...backgroundJobs]);
