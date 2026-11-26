@@ -476,10 +476,14 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
             page.get_by_label("Business name").wait_for()
             assert page.get_by_label("Business name").input_value() == "Fictional"
             assert page.get_by_role("button", name="Save prospect").is_disabled(), "switching sections must not make a demo savable"
+            page.get_by_text("Research source compatibility and privacy", exact=True).click()
+            page.get_by_text("Optional separate install; locally verified with Agent Reach 1.6.0.", exact=False).wait_for()
+            page.get_by_text("AGPL-3.0; upstream also offers commercial licensing.", exact=False).wait_for()
+            assert "8d9ecc1f5521fe7d223cde782aaa4005695e2671" in page.get_by_role("link", name="Agent Reach reviewed setup").get_attribute("href")
             page.get_by_text("Search public sources with Agent Reach", exact=True).click()
             page.get_by_text("technical helper or AI assistant", exact=False).wait_for()
             page.get_by_text("search in your browser and enter a source link", exact=False).wait_for()
-            assert page.get_by_role("link", name="official setup guide").get_attribute("href") == "https://github.com/Panniantong/Agent-Reach/blob/main/docs/install.md"
+            assert page.get_by_role("link", name="official setup guide").get_attribute("href") == "https://github.com/Panniantong/Agent-Reach/blob/8d9ecc1f5521fe7d223cde782aaa4005695e2671/docs/install.md"
             page.get_by_label("Search terms").fill("local printing businesses")
             held_search = []
             page.route("**/api/crm/research-search", lambda route: held_search.append(route), times=1)

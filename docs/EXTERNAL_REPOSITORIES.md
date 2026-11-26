@@ -1,5 +1,7 @@
 # External repository integration strategy
 
+The customer-finding source revisions, accepted artifacts, license notes and remaining acceptance gates are recorded in [Research source compatibility](RESEARCH_SOURCE_COMPATIBILITY.md).
+
 GitHub repositories are treated as upstream sources, not copied into the core runtime automatically.
 The BusinessOS plugin manager remains the boundary for permissions, audit records, policy checks, and owner approvals.
 
