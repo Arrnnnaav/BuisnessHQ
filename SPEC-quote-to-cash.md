@@ -1,7 +1,9 @@
 # Specification: quote to cash
 
-**Status:** awaiting owner approval  
-**Prepared:** 26 November 2026  
+**Status:** awaiting owner approval
+
+**Prepared:** 26 November 2026
+
 **Depends on:** approved `financial-core`, CRM contacts and approved quotations
 
 ## Objective
@@ -115,4 +117,3 @@ Authenticated API and UI follow after the store contract passes. Lists are bound
 - Aging totals equal invoice outstanding totals for the same date and owner.
 - Every financial record links to a verified ledger journal and can be recovered after an interrupted commit.
 - The owner can issue, print, settle, credit and review invoices without developer intervention or any claim that BusinessOS processed a card or filed tax.
-
