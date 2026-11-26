@@ -29,8 +29,11 @@ try {
   for (const file of ["apps/task-sync-api.mjs", "apps/dashboard/src/main.jsx", "apps/dashboard/index.html", "apps/dashboard/vite.config.js", "apps/dashboard/package.json"]) await writeFile(join(root, file), "fixture");
   for (const file of ["apps/dashboard/dist/index.html", "apps/desktop/main.cjs", "apps/desktop/preload.cjs", "apps/desktop/backup-flow.mjs", "apps/desktop/server-lifecycle.mjs", "apps/server.mjs", "apps/request-body.mjs", "dist-desktop/win-unpacked/BusinessOS.exe", "dist-desktop/win-unpacked/resources/app.asar"]) await writeFile(join(root, file), "fixture");
   const installer = join(root, "dist-desktop/BusinessOS Setup 0.1.0.exe");
+  const portable = join(root, "dist-desktop/BusinessOS Portable 0.1.0.exe");
   await writeFile(installer, "installer fixture");
+  await writeFile(portable, "portable fixture");
   const installerSha256 = createHash("sha256").update("installer fixture").digest("hex");
+  const portableSha256 = createHash("sha256").update("portable fixture").digest("hex");
   const receipt = {
     schemaVersion: 2,
     installerSha256,
@@ -67,7 +70,7 @@ try {
   await writeFile(join(root, "dist-desktop/desktop-acceptance.json"), JSON.stringify(receipt));
   assert.match((await desktopReleasePreflight({ root, signatureStatus: "Valid" })).errors.join(" "), /build manifest missing/);
   const buildInputs = desktopInputDigest(root);
-  const manifest = { schemaVersion: 2, version: "0.1.0", inputSha256: buildInputs.sha256, inputFileCount: buildInputs.fileCount, installerSha256, executableSha256: createHash("sha256").update("fixture").digest("hex"), asarSha256: createHash("sha256").update("fixture").digest("hex"), sourceCommit: commit, sourceClean: true };
+  const manifest = { schemaVersion: 3, version: "0.1.0", inputSha256: buildInputs.sha256, inputFileCount: buildInputs.fileCount, installerSha256, portableSha256, executableSha256: createHash("sha256").update("fixture").digest("hex"), asarSha256: createHash("sha256").update("fixture").digest("hex"), sourceCommit: commit, sourceClean: true };
   await writeFile(join(root, "dist-desktop/desktop-build.json"), JSON.stringify(manifest));
   assert.equal((await verifyDesktopPackage(root)).verdict, "PASS");
   assert.equal((await desktopReleasePreflight({ root, signatureStatus: "Valid" })).verdict, "PASS");
@@ -108,6 +111,9 @@ try {
   await writeFile(installer, "tampered installer");
   assert.match((await verifyDesktopPackage(root)).errors.join(" "), /manifest does not match this installer/);
   await writeFile(installer, "installer fixture");
+  await writeFile(portable, "tampered portable");
+  assert.match((await verifyDesktopPackage(root)).errors.join(" "), /manifest does not match.*portable/i);
+  await writeFile(portable, "portable fixture");
   await writeFile(join(root, "dist-desktop/desktop-acceptance.json"), JSON.stringify({ ...receipt, installerSha256: "wrong", checks: { ...receipt.checks, backupRestore: false } }));
   assert.match((await desktopReleasePreflight({ root, signatureStatus: "Valid" })).errors.join(" "), /does not match.*backupRestore/);
   await writeFile(join(root, "dist-desktop/desktop-acceptance.json"), JSON.stringify(receipt));

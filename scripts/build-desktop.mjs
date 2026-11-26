@@ -24,11 +24,11 @@ await run("node_modules/vite/bin/vite.js", ["build"], resolve(root, "apps/dashbo
 const sourcesAfterBuild = desktopInputDigest(root, { includeGenerated: false });
 if (sourcesBeforeBuild.sha256 !== sourcesAfterBuild.sha256) throw new Error("Desktop release inputs changed during dashboard build; rebuild from a stable checkout");
 const before = desktopInputDigest(root);
-await run("node_modules/electron-builder/cli.js", ["--win", "nsis"]);
+await run("node_modules/electron-builder/cli.js", ["--win"]);
 const after = desktopInputDigest(root);
 if (before.sha256 !== after.sha256) throw new Error("Desktop release inputs changed during packaging; rebuild from a stable checkout");
 const gitAfterBuild = desktopGitState(root);
 if (JSON.stringify(gitBeforeBuild) !== JSON.stringify(gitAfterBuild)) throw new Error("Git source state changed during packaging; rebuild from a stable checkout");
 const output = resolve(root, "dist-desktop");
 await mkdir(output, { recursive: true });
-await writeFile(resolve(output, "desktop-build.json"), `${JSON.stringify({ schemaVersion: 2, version, inputSha256: after.sha256, inputFileCount: after.fileCount, sourceCommit: gitAfterBuild?.commit ?? null, sourceClean: gitAfterBuild?.clean ?? false, installerSha256: await hashFile(resolve(output, `BusinessOS Setup ${version}.exe`)), executableSha256: await hashFile(resolve(output, "win-unpacked/BusinessOS.exe")), asarSha256: await hashFile(resolve(output, "win-unpacked/resources/app.asar")) }, null, 2)}\n`, { flag: "w" });
+await writeFile(resolve(output, "desktop-build.json"), `${JSON.stringify({ schemaVersion: 3, version, inputSha256: after.sha256, inputFileCount: after.fileCount, sourceCommit: gitAfterBuild?.commit ?? null, sourceClean: gitAfterBuild?.clean ?? false, installerSha256: await hashFile(resolve(output, `BusinessOS Setup ${version}.exe`)), portableSha256: await hashFile(resolve(output, `BusinessOS Portable ${version}.exe`)), executableSha256: await hashFile(resolve(output, "win-unpacked/BusinessOS.exe")), asarSha256: await hashFile(resolve(output, "win-unpacked/resources/app.asar")) }, null, 2)}\n`, { flag: "w" });

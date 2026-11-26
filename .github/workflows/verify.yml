@@ -78,6 +78,7 @@ jobs:
       - run: node scripts/verify-desktop-package.mjs
       - run: node --test tests/desktop-archive-secrets.test.mjs
       - run: npm run test:desktop:package
+      - run: npm run test:desktop:portable
       - run: npm run test:desktop:package
         env:
           BUSINESSOS_PACKAGE_TEST_EXPERIMENTAL_SYNC: '1'
@@ -109,7 +110,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $files = @("dist-desktop/BusinessOS Setup $version.exe", "dist-desktop/win-unpacked/BusinessOS.exe", "dist-desktop/desktop-build.json")
+          $files = @("dist-desktop/BusinessOS Setup $version.exe", "dist-desktop/BusinessOS Portable $version.exe", "dist-desktop/win-unpacked/BusinessOS.exe", "dist-desktop/desktop-build.json")
           foreach ($file in $files) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing test artifact file: $file" }
           }
@@ -119,6 +120,7 @@ jobs:
           name: businessos-windows-test-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             dist-desktop/BusinessOS Setup *.exe
+            dist-desktop/BusinessOS Portable *.exe
             dist-desktop/win-unpacked/BusinessOS.exe
             dist-desktop/desktop-build.json
           if-no-files-found: error
@@ -189,6 +191,7 @@ jobs:
           name: businessos-windows-signed-candidate-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             dist-desktop/BusinessOS Setup *.exe
+            dist-desktop/BusinessOS Portable *.exe
             dist-desktop/win-unpacked/BusinessOS.exe
             dist-desktop/desktop-build.json
           if-no-files-found: error

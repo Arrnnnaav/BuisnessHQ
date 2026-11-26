@@ -16,7 +16,7 @@ test("release provenance requires a clean revision and tracked package inputs", 
     await writeFile(join(root, "package.json"), JSON.stringify({ version: "0.1.0", type: "module" }));
     for (const file of ["build-desktop.mjs", "desktop-build-inputs.mjs"]) await copyFile(resolve("scripts", file), join(root, "scripts", file));
     await writeFile(join(root, "node_modules/vite/bin/vite.js"), "import {writeFileSync} from 'node:fs'; writeFileSync('dist/index.html','generated');");
-    await writeFile(join(root, "node_modules/electron-builder/cli.js"), "import {mkdirSync,writeFileSync} from 'node:fs'; mkdirSync('dist-desktop/win-unpacked/resources',{recursive:true}); for (const f of ['dist-desktop/BusinessOS Setup 0.1.0.exe','dist-desktop/win-unpacked/BusinessOS.exe','dist-desktop/win-unpacked/resources/app.asar']) writeFileSync(f,'fixture');");
+    await writeFile(join(root, "node_modules/electron-builder/cli.js"), "import {mkdirSync,writeFileSync} from 'node:fs'; mkdirSync('dist-desktop/win-unpacked/resources',{recursive:true}); for (const f of ['dist-desktop/BusinessOS Setup 0.1.0.exe','dist-desktop/BusinessOS Portable 0.1.0.exe','dist-desktop/win-unpacked/BusinessOS.exe','dist-desktop/win-unpacked/resources/app.asar']) writeFileSync(f,'fixture');");
     await writeFile(join(root, ".gitignore"), "apps/dashboard/dist/\nnode_modules/\ndist-desktop/\ncore/hidden-source.mjs\n");
     git(["init", "-q"]);
     git(["add", "-A"]);
@@ -26,6 +26,8 @@ test("release provenance requires a clean revision and tracked package inputs", 
     const build = spawnSync(process.execPath, ["scripts/build-desktop.mjs"], { cwd: root, encoding: "utf8", timeout: 30000 });
     assert.equal(build.status, 0, build.stderr);
     const manifest = JSON.parse(await readFile(join(root, "dist-desktop/desktop-build.json"), "utf8"));
+    assert.equal(manifest.schemaVersion, 3);
+    assert.match(manifest.portableSha256, /^[a-f0-9]{64}$/);
     assert.equal(manifest.sourceCommit, original.commit);
     assert.equal(manifest.sourceClean, true);
     git(["update-index", "--assume-unchanged", ".gitignore"]);
