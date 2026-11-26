@@ -170,3 +170,34 @@ test("reconciles a payment after an interrupted ledger post", async () => {
     assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 15000); assert.equal(ledger.listEntries(owner).data.length, 2);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("reverses payments and credits with linked immutable journals", async () => {
+  const { root, ledger, receivables, stateFile } = await fixture();
+  try {
+    const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput());
+    const payment = await receivables.recordPayment(owner, invoice.id, { accountingDate: "2026-11-28", amountMinor: 10000, method: "bank", externalReference: "BANK-WRONG", idempotencyKey: "payment:wrong" });
+    const credit = await receivables.issueCredit(owner, invoice.id, { accountingDate: "2026-11-29", amountMinor: 5000, reason: "Wrong credit", idempotencyKey: "credit:wrong" });
+    const reversedPayment = await receivables.reversePayment(owner, payment.id, { accountingDate: "2026-11-30", reason: "Wrong bank receipt", idempotencyKey: "payment:wrong:reversal" });
+    const reversedCredit = await receivables.reverseCredit(owner, credit.id, { accountingDate: "2026-11-30", reason: "Credit entered in error", idempotencyKey: "credit:wrong:reversal" });
+    assert.equal(reversedPayment.reversal.status, "posted"); assert.equal(reversedCredit.reversal.status, "posted");
+    assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 25000); assert.equal(receivables.getInvoice(owner, invoice.id).status, "issued");
+    assert.equal(ledger.listEntries(owner).data.length, 5);
+    assert.equal(ledger.listEntries(owner).data[3].reversalOf, payment.ledgerJournalId); assert.equal(ledger.listEntries(owner).data[4].reversalOf, credit.ledgerJournalId);
+    assert.equal((await receivables.reversePayment(owner, payment.id, { accountingDate: "2026-11-30", reason: "Wrong bank receipt", idempotencyKey: "payment:wrong:reversal" })).reversal.ledgerJournalId, reversedPayment.reversal.ledgerJournalId);
+    const restarted = new ReceivablesStore({ stateFile, ledger }); await restarted.load(); assert.equal(restarted.getInvoice(owner, invoice.id).outstandingMinor, 25000);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("reconciles an interrupted settlement reversal", async () => {
+  let failReverse = true;
+  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), assertPostingAllowed: (...args) => ledger.assertPostingAllowed(...args), assertAccountingDateOpen: (...args) => ledger.assertAccountingDateOpen(...args), post: (...args) => ledger.post(...args), reverse: (...args) => failReverse ? Promise.reject(new Error("synthetic reversal outage")) : ledger.reverse(...args) });
+  const { root, receivables } = await fixture({ ledgerAdapter: adapter });
+  try {
+    const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput());
+    const payment = await receivables.recordPayment(owner, invoice.id, { accountingDate: "2026-11-28", amountMinor: 10000, method: "bank", externalReference: "BANK-1", idempotencyKey: "payment:reconcile" });
+    await assert.rejects(() => receivables.reversePayment(owner, payment.id, { accountingDate: "2026-11-30", reason: "Wrong receipt", idempotencyKey: "payment:reconcile:reverse" }), /reversal outage/);
+    assert.equal(receivables.invoiceDetail(owner, invoice.id).payments[0].reversal.status, "pending_post"); failReverse = false;
+    assert.deepEqual(await receivables.reconcilePending(owner), { reconciled: 1, failed: 0 });
+    assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 25000);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -363,6 +363,39 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
   .seo-opportunity, .approval-actions { flex-direction: column; align-items: stretch; }
 }
 
+/* Receivables extends the accounting visual language while keeping setup, issuance and settlement distinct. */
+.receivables-page { display: grid; gap: 20px; }
+.receivables-page .page-heading { margin-bottom: 0; }
+.receivables-summary { display: grid; grid-template-columns: 1.35fr repeat(5, minmax(110px, 1fr)); background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.receivables-summary article { display: grid; gap: 5px; padding: 16px; border-left: 1px solid var(--line); }
+.receivables-summary article:first-child { border-left: 0; }
+.receivables-summary span, .receivables-summary small { color: var(--muted); font-size: 11px; }
+.receivables-summary strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.receivables-aging-date { justify-self: end; display: flex; gap: 9px; align-items: center; color: var(--muted); font-size: 12px; font-weight: 600; }
+.receivables-aging-actions { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+.receivables-grid, .receivables-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.receivables-form { display: grid; gap: 11px; }
+.receivables-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.receivables-form textarea { min-height: 84px; resize: vertical; }
+.receivables-form .btn { justify-self: start; }
+.receivables-list table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.receivables-list th, .receivables-list td { padding: 11px 10px; border-top: 1px solid var(--line); text-align: left; }
+.receivables-list th { color: var(--muted); font-size: 11px; }
+.receivables-list td:nth-last-child(-n+2), .receivables-list th:nth-last-child(-n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+.receivables-list tbody tr { cursor: pointer; }
+.receivables-list tbody tr:hover, .receivables-list tbody tr.is-selected { background: var(--surface); }
+.receivables-row-button { appearance: none; border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.receivables-detail { display: grid; gap: 18px; }
+.receivables-detail h3 { margin: 0 0 3px; }
+.receivables-history { display: grid; gap: 0; }
+.receivables-history > div { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.receivables-history small { display: block; margin-top: 3px; color: var(--muted); }
+.receivables-reversal { display: grid; grid-template-columns: 160px minmax(220px, 1fr) auto auto; gap: 10px; align-items: end; padding-top: 16px; border-top: 1px solid var(--line); }
+.receivables-reversal h3 { grid-column: 1 / -1; }
+.receivables-reversal label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+@media (max-width: 1100px) { .receivables-summary { grid-template-columns: repeat(3, 1fr); }.receivables-summary article:nth-child(4) { border-left: 0; }.receivables-summary article:nth-child(n+4) { border-top: 1px solid var(--line); } }
+@media (max-width: 700px) { .receivables-grid, .receivables-actions, .receivables-summary, .receivables-reversal { grid-template-columns: 1fr; }.receivables-summary article { border-left: 0; border-top: 1px solid var(--line); }.receivables-summary article:first-child { border-top: 0; }.receivables-aging-actions { align-items: stretch; flex-direction: column; }.receivables-aging-date { justify-self: stretch; justify-content: space-between; }.receivables-list th:nth-child(2), .receivables-list td:nth-child(2), .receivables-list th:nth-child(4), .receivables-list td:nth-child(4), .receivables-list th:nth-child(5), .receivables-list td:nth-child(5) { display: none; } }
+
 /* Git-site changes (spec R7): connection, audit findings, fix editor, diffs, lifecycle */
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;

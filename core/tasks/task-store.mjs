@@ -44,7 +44,8 @@ const validTask = (task) => task != null && typeof task === "object" && !Array.i
   && (task.dueDate == null || (validCalendarDate(task.dueDate) && task.dueAt != null))
   && (task.completedAt == null || (typeof task.completedAt === "string" && Number.isFinite(Date.parse(task.completedAt))))
   && (task.detail == null || typeof task.detail === "string") && (task.source == null || typeof task.source === "string")
-  && (task.pluginId == null || typeof task.pluginId === "string");
+  && (task.pluginId == null || typeof task.pluginId === "string")
+  && (task.dedupeKey == null || (typeof task.dedupeKey === "string" && task.dedupeKey.length > 0 && task.dedupeKey.length <= 200));
 
 export class TaskStore {
   #pending = Promise.resolve();
@@ -63,10 +64,12 @@ export class TaskStore {
       const state = JSON.parse(await readFile(this.stateFile, "utf8"));
       const records = Array.isArray(state) ? state : state?.version === 2 && Array.isArray(state.tasks) && Array.isArray(state.syncPairs) ? state.tasks : null;
       if (!records) throw new Error("Invalid task state");
-      const loadedTasks = new Map();
+      const loadedTasks = new Map(); const dedupeKeys = new Set();
       for (const task of records) {
-        if (!task || typeof task.id !== "string" || !task.id || typeof task.tenantId !== "string" || !task.tenantId || loadedTasks.has(task.id)) throw new Error("Invalid or duplicate task in saved state");
+        const dedupe = task?.dedupeKey == null ? null : pairKey(task.tenantId, task.dedupeKey);
+        if (!task || !validTask(task) || typeof task.id !== "string" || !task.id || typeof task.tenantId !== "string" || !task.tenantId || loadedTasks.has(task.id) || (dedupe && dedupeKeys.has(dedupe))) throw new Error("Invalid or duplicate task in saved state");
         loadedTasks.set(task.id, task);
+        if (dedupe) dedupeKeys.add(dedupe);
       }
       const pairs = new Map();
       for (const pair of state.syncPairs ?? []) {
@@ -122,6 +125,19 @@ export class TaskStore {
     });
     if (!validTask(task) || typeof tenantId !== "string" || !tenantId) throw new Error("Invalid task fields");
     return this.#commit((tasks) => { tasks.set(task.id, task); return task; });
+  }
+
+  async ensure(tenantId, { dedupeKey, title, detail = "", dueAt = null, dueDate = null, source = "owner", pluginId = null } = {}) {
+    if (typeof dedupeKey !== "string" || !dedupeKey.trim() || dedupeKey.trim().length > 200) throw new Error("A bounded task dedupe key is required");
+    const trimmed = String(title ?? "").trim(); if (!trimmed) throw new Error("A task needs a title");
+    if (dueDate != null && (!validCalendarDate(dueDate) || typeof dueAt !== "string" || !Number.isFinite(Date.parse(dueAt)))) throw new Error("Invalid task due date");
+    const task = { id: randomUUID(), tenantId, title: trimmed, detail, dueAt: dueAt ?? null, ...(dueDate ? { dueDate } : {}), status: "open", source, pluginId, dedupeKey: dedupeKey.trim(), createdAt: new Date().toISOString(), completedAt: null };
+    if (!validTask(task) || typeof tenantId !== "string" || !tenantId) throw new Error("Invalid task fields");
+    return this.#commit((tasks) => {
+      const existing = [...tasks.values()].find((item) => item.tenantId === tenantId && item.dedupeKey === task.dedupeKey);
+      if (existing) return existing;
+      tasks.set(task.id, task); return task;
+    });
   }
 
   async setStatus(tenantId, id, status) {

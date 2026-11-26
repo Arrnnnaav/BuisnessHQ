@@ -43,14 +43,25 @@ test("receivables API converts accepted quotes, settles invoices and isolates ow
     assert.equal(issued.status, 201); assert.equal(issued.data.number, "INV-2026-000001"); assert.equal(issued.data.totalMinor, 25000);
     assert.equal((await call(`/api/receivables/invoices/from-quote/${quote.data.id}`, { method: "POST", token, input: issueInput })).data.id, issued.data.id);
     assert.equal((await call(`/api/receivables/invoices/${issued.data.id}`, { token: otherToken })).status, 404);
+    assert.equal((await call(`/api/receivables/invoices/${issued.data.id}/print`, { token: otherToken })).status, 404);
     const payment = await call(`/api/receivables/invoices/${issued.data.id}/payments`, { method: "POST", token, input: { accountingDate: "2026-11-28", amountMinor: 10000, method: "bank", externalReference: "BANK-API-1", idempotencyKey: "api:payment:1" } });
     assert.equal(payment.status, 201); assert.equal(payment.data.status, "posted");
     const credit = await call(`/api/receivables/invoices/${issued.data.id}/credits`, { method: "POST", token, input: { accountingDate: "2026-11-29", amountMinor: 5000, reason: "Scope reduced", idempotencyKey: "api:credit:1" } });
     assert.equal(credit.status, 201); assert.equal(credit.data.number, "CN-2026-000001");
     const detail = await call(`/api/receivables/invoices/${issued.data.id}`, { token });
     assert.equal(detail.data.invoice.outstandingMinor, 10000); assert.equal(detail.data.payments.length, 1); assert.equal(detail.data.credits.length, 1);
+    const printable = await fetch(`${origin}/api/receivables/invoices/${issued.data.id}/print`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+    assert.equal(printable.status, 200); assert.match(printable.headers.get("content-type"), /^text\/html/); assert.match(await printable.text(), /Amount due/);
     assert.equal((await call("/api/receivables/aging?asOf=2026-12-31", { token })).data.totalOutstandingMinor, 10000);
+    const overdue = await call("/api/receivables/overdue-tasks", { method: "POST", token, input: { asOf: "2026-12-31" } });
+    const overdueReplay = await call("/api/receivables/overdue-tasks", { method: "POST", token, input: { asOf: "2026-12-31" } });
+    assert.equal(overdue.status, 200); assert.equal(overdue.data.tasks[0].id, overdueReplay.data.tasks[0].id);
+    assert.equal((await call("/api/tasks", { token })).data.filter((task) => task.source === "receivables").length, 1);
     assert.equal((await call("/api/receivables/invoices?limit=501", { token })).status, 400);
+    const reversedPayment = await call(`/api/receivables/invoices/${issued.data.id}/payments/${payment.data.id}/reverse`, { method: "POST", token, input: { accountingDate: "2026-12-31", reason: "Bank receipt entered in error", idempotencyKey: "api:payment:1:reverse" } });
+    const reversedCredit = await call(`/api/receivables/invoices/${issued.data.id}/credits/${credit.data.id}/reverse`, { method: "POST", token, input: { accountingDate: "2026-12-31", reason: "Credit entered in error", idempotencyKey: "api:credit:1:reverse" } });
+    assert.equal(reversedPayment.data.reversal.status, "posted"); assert.equal(reversedCredit.data.reversal.status, "posted");
+    assert.equal((await call(`/api/receivables/invoices/${issued.data.id}`, { token })).data.invoice.outstandingMinor, 25000);
     const exported = await call("/api/workspace/export", { token });
     assert.equal(exported.data.data.receivables.invoices.length, 1); assert.equal(exported.data.data.receivables.payments.length, 1);
     completed = true;
@@ -58,6 +69,6 @@ test("receivables API converts accepted quotes, settles invoices and isolates ow
     if (child.exitCode === null) await new Promise((resolve) => { child.once("exit", resolve); child.send({ type: "businessos.shutdown" }); });
     const events = completed ? (await readFile(join(root, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line)) : [];
     await rm(root, { recursive: true, force: true });
-    if (completed) for (const action of ["receivables.settings-configured", "receivables.invoice-issued", "receivables.payment-recorded", "receivables.credit-issued"]) assert.equal(events.some((event) => event.action === action && event.ownerId === ownerId), true);
+    if (completed) for (const action of ["receivables.settings-configured", "receivables.invoice-issued", "receivables.payment-recorded", "receivables.credit-issued", "receivables.payment-reversed", "receivables.credit-reversed", "receivables.invoice-printed", "receivables.overdue-tasks-created"]) assert.equal(events.some((event) => event.action === action && event.ownerId === ownerId), true);
   }
 });

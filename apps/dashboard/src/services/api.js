@@ -38,6 +38,13 @@ async function request(path, { method = "GET", body, signal } = {}) {
   return data;
 }
 
+async function requestText(path) {
+  const token = session.get(); const response = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const text = await response.text();
+  if (!response.ok) { let message = `Request failed (${response.status})`; try { message = JSON.parse(text).error ?? message; } catch { /* The response is not JSON. */ } const error = new Error(message); error.status = response.status; if (response.status === 401) session.clear(); throw error; }
+  return text;
+}
+
 export const api = {
   health: () => request("/api/health"),
   authStatus: ({ signal } = {}) => request("/api/auth/status", { signal }),
@@ -85,6 +92,18 @@ export const api = {
   accountingTrialBalance: (through) => request(`/api/accounting/trial-balance${through ? `?through=${encodeURIComponent(through)}` : ""}`),
   lockAccountingPeriod: (input) => request("/api/accounting/periods/lock", { method: "POST", body: input }),
   accountingIntegrity: () => request("/api/accounting/integrity"),
+  receivablesSettings: () => request("/api/receivables/settings"),
+  configureReceivables: (input) => request("/api/receivables/settings", { method: "PUT", body: input }),
+  receivablesInvoices: ({ cursor = 0, limit = 100 } = {}) => request(`/api/receivables/invoices?cursor=${cursor}&limit=${limit}`),
+  receivablesInvoice: (id) => request(`/api/receivables/invoices/${encodeURIComponent(id)}`),
+  issueInvoiceFromQuote: (quoteId, input) => request(`/api/receivables/invoices/from-quote/${encodeURIComponent(quoteId)}`, { method: "POST", body: input }),
+  recordReceivablePayment: (invoiceId, input) => request(`/api/receivables/invoices/${encodeURIComponent(invoiceId)}/payments`, { method: "POST", body: input }),
+  issueReceivableCredit: (invoiceId, input) => request(`/api/receivables/invoices/${encodeURIComponent(invoiceId)}/credits`, { method: "POST", body: input }),
+  reverseReceivablePayment: (invoiceId, paymentId, input) => request(`/api/receivables/invoices/${encodeURIComponent(invoiceId)}/payments/${encodeURIComponent(paymentId)}/reverse`, { method: "POST", body: input }),
+  reverseReceivableCredit: (invoiceId, creditId, input) => request(`/api/receivables/invoices/${encodeURIComponent(invoiceId)}/credits/${encodeURIComponent(creditId)}/reverse`, { method: "POST", body: input }),
+  receivablesAging: (asOf) => request(`/api/receivables/aging?asOf=${encodeURIComponent(asOf)}`),
+  createReceivablesOverdueTasks: (asOf) => request("/api/receivables/overdue-tasks", { method: "POST", body: { asOf } }),
+  printableInvoice: (invoiceId) => requestText(`/api/receivables/invoices/${encodeURIComponent(invoiceId)}/print`),
   profile: () => request("/api/profile"),
   updateProfile: (input) => request("/api/profile", { method: "PUT", body: input }),
   industryPacks: () => request("/api/industry-packs"),

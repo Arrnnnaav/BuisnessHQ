@@ -211,6 +211,12 @@ export class LedgerStore {
     return true;
   }
 
+  assertAccountingDateOpen(ownerId, accountingDate) {
+    assertOwner(ownerId); const ledger = ledgerFor(this.ledgers, ownerId);
+    if (!ledger) throw new Error("Ledger is not initialized");
+    assertOpenPeriod(ledger, date(accountingDate, "Accounting date")); return true;
+  }
+
   async setAccountActive(ownerId, accountId, isActive) {
     assertOwner(ownerId);
     if (typeof isActive !== "boolean") throw new Error("Account active status must be true or false");

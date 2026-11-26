@@ -45,6 +45,9 @@ try {
   await afterDateRestart.create("instants", { title: "No due date" });
   assert.deepEqual(afterDateRestart.list("instants").map((task) => task.title), ["Earlier instant", "Later instant", "No due date"]);
   assert.equal(afterDateRestart.dueCount("instants", { now: "2026-11-06T05:00:00Z", timeZone: "UTC" }), 2, "timestamp offsets are compared as instants");
+  const ensured = await Promise.all(Array.from({ length: 10 }, () => afterDateRestart.ensure("a", { dedupeKey: "receivables:overdue:invoice-1:2026-11", title: "Follow up invoice", dueDate: "2026-11-06", dueAt: "2026-11-06T09:00:00Z", source: "receivables" })));
+  assert.equal(new Set(ensured.map((task) => task.id)).size, 1, "concurrent overdue reminders are idempotent");
+  assert.equal(afterDateRestart.list("a").filter((task) => task.dedupeKey === "receivables:overdue:invoice-1:2026-11").length, 1);
   assert.throws(() => afterDateRestart.dueCount("a", { now: "invalid" }), /current time/);
   console.log("task durability self-test passed (concurrency, ownership, returned snapshots, failed writes and restart)");
 } finally { await rm(root, { recursive: true, force: true }); }

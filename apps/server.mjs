@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableInvoice, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -448,6 +448,12 @@ async function handleRequest(req, res) {
       return json(res, receivables.listInvoices(user.id, { cursor: integer("cursor", 0), limit: integer("limit", 100) }));
     }
     if (url.pathname === "/api/receivables/aging" && req.method === "GET") return json(res, receivables.aging(user.id, { asOf: url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10) }));
+    if (url.pathname === "/api/receivables/overdue-tasks" && req.method === "POST") {
+      const input = await body(req); const asOf = input.asOf; const cycle = typeof asOf === "string" ? asOf.slice(0, 7) : "";
+      const overdue = receivables.overdueInvoices(user.id, { asOf }); const created = [];
+      for (const invoice of overdue) created.push(await tasks.ensure(user.id, { dedupeKey: `receivables:overdue:${invoice.id}:${cycle}`, title: `Follow up ${invoice.number}`, detail: `${invoice.customerSnapshot.name} · ${invoice.currency} ${invoice.outstandingMinor} minor units outstanding · due ${invoice.dueDate}`, dueDate: asOf, dueAt: `${asOf}T09:00:00.000Z`, source: "receivables" }));
+      audit.record({ action: "receivables.overdue-tasks-created", ownerId: user.id, cycle, invoices: overdue.length }); return json(res, { cycle, invoices: overdue.length, tasks: created });
+    }
     const invoiceIssueRoute = url.pathname.match(/^\/api\/receivables\/invoices\/from-quote\/([^/]+)$/);
     if (invoiceIssueRoute && req.method === "POST") {
       const quoteId = decodeURIComponent(invoiceIssueRoute[1]); const quote = customerWork.list(user.id, "quotes").find((item) => item.id === quoteId);
@@ -455,10 +461,23 @@ async function handleRequest(req, res) {
       const result = await receivables.issueFromQuote(user.id, quote, await body(req));
       return json(res, auditSavedAction(audit, { action: "receivables.invoice-issued", ownerId: user.id, invoiceId: result.id, quoteId, journalId: result.ledgerJournalId }, result), 201);
     }
-    const receivableInvoiceRoute = url.pathname.match(/^\/api\/receivables\/invoices\/([^/]+)(?:\/(payments|credits))?$/);
+    const settlementReversalRoute = url.pathname.match(/^\/api\/receivables\/invoices\/([^/]+)\/(payments|credits)\/([^/]+)\/reverse$/);
+    if (settlementReversalRoute && req.method === "POST") {
+      const invoiceId = decodeURIComponent(settlementReversalRoute[1]); const collection = settlementReversalRoute[2]; const recordId = decodeURIComponent(settlementReversalRoute[3]);
+      const detail = receivables.invoiceDetail(user.id, invoiceId); const records = collection === "payments" ? detail?.payments : detail?.credits;
+      if (!records?.some((item) => item.id === recordId)) return json(res, { error: collection === "payments" ? "Payment not found" : "Credit note not found" }, 404);
+      const result = collection === "payments" ? await receivables.reversePayment(user.id, recordId, await body(req)) : await receivables.reverseCredit(user.id, recordId, await body(req));
+      return json(res, auditSavedAction(audit, { action: collection === "payments" ? "receivables.payment-reversed" : "receivables.credit-reversed", ownerId: user.id, invoiceId, recordId, journalId: result.reversal.ledgerJournalId }, result), 201);
+    }
+    const receivableInvoiceRoute = url.pathname.match(/^\/api\/receivables\/invoices\/([^/]+)(?:\/(payments|credits|print))?$/);
     if (receivableInvoiceRoute) {
       const invoiceId = decodeURIComponent(receivableInvoiceRoute[1]); const action = receivableInvoiceRoute[2];
       if (req.method === "GET" && !action) { const result = receivables.invoiceDetail(user.id, invoiceId); return result ? json(res, result) : json(res, { error: "Invoice not found" }, 404); }
+      if (req.method === "GET" && action === "print") {
+        const detail = receivables.invoiceDetail(user.id, invoiceId); if (!detail) return json(res, { error: "Invoice not found" }, 404);
+        const output = printableInvoice(detail); audit.record({ action: "receivables.invoice-printed", ownerId: user.id, invoiceId });
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${detail.invoice.number}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return;
+      }
       if (req.method === "POST" && action === "payments") {
         const result = await receivables.recordPayment(user.id, invoiceId, await body(req));
         return json(res, auditSavedAction(audit, { action: "receivables.payment-recorded", ownerId: user.id, invoiceId, paymentId: result.id, journalId: result.ledgerJournalId }, result), 201);

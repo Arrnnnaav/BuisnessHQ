@@ -177,7 +177,7 @@ Execute the evidence contract in [Windows desktop acceptance](DESKTOP_ACCEPTANCE
 
 ## 6. Practical work order for the next session
 
-1. Review and approve `SPEC-quote-to-cash.md`, then implement invoice numbering, quote conversion, partial/full payments, credit notes, overdue tasks, printable invoices and receivables using the immutable ledger.
+1. **Completed 27 November 2026:** approved `SPEC-quote-to-cash.md`; implemented durable invoice numbering, accepted-quote conversion, partial/full payments, credit notes, aging, idempotent overdue tasks, escaped printable HTML, owner export and a responsive receivables workspace on the immutable ledger. Focused API/store/print tests, the complete `npm test` gate, 37 desktop tests, lint and production dashboard build pass. Packaged artifacts still need rebuilding before recipient-laptop acceptance because the existing installer and portable files predate this module.
 2. Continue the dependency order in [the capability map](../CAPABILITY_MAP.md): payables/reports → POS/inventory → jobs/recurrence → hosted customer operations → social publishing → team sync → insights. Require a reviewed specification and evidence checkpoint for every module.
 3. Obtain publisher identity, certificate availability, support email, clean Windows test environment, second sync machine, pilot audience and commercial offer decisions from the owner.
 4. Independently review the candidate history from `7fe4605` through the current branch head, including authentication, accounting, backup, sync, research and release boundaries. Resolve the generated private-key test-workspace disposition through an authorized process without exposing the key or bypassing policy.

@@ -36,8 +36,8 @@ function validateQuote(ownerId, quote, currency) {
 }
 
 function refreshInvoice(owner, invoice) {
-  const paid = owner.payments.filter((item) => item.invoiceId === invoice.id && item.status === "posted").reduce((sum, item) => sum + item.amountMinor, 0);
-  const credited = owner.credits.filter((item) => item.invoiceId === invoice.id && item.status === "posted").reduce((sum, item) => sum + item.amountMinor, 0);
+  const paid = owner.payments.filter((item) => item.invoiceId === invoice.id && item.status === "posted" && item.reversal?.status !== "posted").reduce((sum, item) => sum + item.amountMinor, 0);
+  const credited = owner.credits.filter((item) => item.invoiceId === invoice.id && item.status === "posted" && item.reversal?.status !== "posted").reduce((sum, item) => sum + item.amountMinor, 0);
   invoice.outstandingMinor = invoice.totalMinor - paid - credited;
   if (invoice.outstandingMinor === 0) invoice.status = credited === invoice.totalMinor ? "voided_by_full_credit" : "paid";
   else if (paid > 0) invoice.status = "partially_paid";
@@ -75,8 +75,11 @@ function validateState(state) {
       const creditNumber = isCredit ? record.number?.match(/^CN-(\d{4})-(\d{6})$/) : null;
       const invalidCredit = isCredit && (!record.posting?.revenueAccountId || !creditNumber || creditNumbers.has(record.number) || creditNumber[1] !== record.accountingDate.slice(0, 4) || owner.creditCounters[creditNumber[1]] < Number(creditNumber[2]) || typeof record.reason !== "string" || !record.reason || record.reason.length > 500);
       const invalidPayment = !isCredit && (!record.posting?.settlementAccountId || !PAYMENT_METHODS.has(record.method) || typeof record.externalReference !== "string" || record.externalReference.length > 200 || (record.method !== "cash" && !record.externalReference));
-      if (!record?.id || financialIds.has(record.id) || financialKeys.has(record.idempotencyKey) || !invoice || record.ownerId !== owner.ownerId || record.accountingDate < invoice.issueDate || !["pending_post", "posted"].includes(record.status) || !Number.isSafeInteger(record.amountMinor) || record.amountMinor <= 0 || record.requestDigest !== expectedDigest || (record.status === "posted") !== Boolean(record.ledgerJournalId) || !record.posting?.receivableAccountId || invalidCredit || invalidPayment) fail("Invalid receivables settlement state");
+      const reversal = record.reversal; const expectedReversalDigest = reversal ? digest({ accountingDate: reversal.accountingDate, reason: reversal.reason, idempotencyKey: reversal.idempotencyKey }) : null;
+      const invalidReversal = reversal != null && (typeof reversal !== "object" || Array.isArray(reversal) || date(reversal.accountingDate, "Reversal date") < record.accountingDate || typeof reversal.reason !== "string" || !reversal.reason || reversal.reason.length > 500 || typeof reversal.idempotencyKey !== "string" || !reversal.idempotencyKey || reversal.idempotencyKey.length > 200 || financialKeys.has(reversal.idempotencyKey) || reversal.requestDigest !== expectedReversalDigest || !["pending_post", "posted"].includes(reversal.status) || (reversal.status === "posted") !== Boolean(reversal.ledgerJournalId));
+      if (!record?.id || financialIds.has(record.id) || financialKeys.has(record.idempotencyKey) || !invoice || record.ownerId !== owner.ownerId || record.accountingDate < invoice.issueDate || !["pending_post", "posted"].includes(record.status) || !Number.isSafeInteger(record.amountMinor) || record.amountMinor <= 0 || record.requestDigest !== expectedDigest || (record.status === "posted") !== Boolean(record.ledgerJournalId) || !record.posting?.receivableAccountId || invalidCredit || invalidPayment || invalidReversal) fail("Invalid receivables settlement state");
       financialIds.add(record.id); financialKeys.add(record.idempotencyKey);
+      if (reversal) financialKeys.add(reversal.idempotencyKey);
       if (isCredit) creditNumbers.add(record.number);
     }
     for (const invoice of owner.invoices) { const copy = clone(invoice); refreshInvoice(owner, copy); if (copy.status !== invoice.status || copy.outstandingMinor !== invoice.outstandingMinor) fail("Invalid receivables invoice balance state"); }
@@ -229,11 +232,42 @@ export class ReceivablesStore {
     });
   }
 
+  async reversePayment(ownerId, paymentId, input) { return this.#reverseSettlement(ownerId, "payments", paymentId, input); }
+
+  async reverseCredit(ownerId, creditId, input) { return this.#reverseSettlement(ownerId, "credits", creditId, input); }
+
+  async #reverseSettlement(ownerId, collection, recordId, input) {
+    assertOwner(ownerId); if (!input || typeof input !== "object" || Array.isArray(input)) fail("Reversal details are required");
+    const accountingDate = date(input.accountingDate, "Reversal date"); const reason = text(input.reason, "Reversal reason", 500); const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
+    const requestDigest = digest({ accountingDate, reason, idempotencyKey }); const label = collection === "payments" ? "Payment" : "Credit note";
+    this.ledger.assertAccountingDateOpen(ownerId, accountingDate);
+    const staged = await this.#commit((owners) => {
+      const owner = ownerState(owners, ownerId); const record = owner?.[collection].find((item) => item.id === recordId);
+      if (!record) fail(`${label} not found`, 404); if (record.status !== "posted") fail(`${label} posting is not complete`, 409); if (accountingDate < record.accountingDate) fail("Reversal cannot be dated before the original record");
+      if (record.reversal) { if (record.reversal.requestDigest !== requestDigest) fail(`${label} is already being reversed`, 409); return record; }
+      record.reversal = { accountingDate, reason, idempotencyKey, requestDigest, status: "pending_post", ledgerJournalId: null, createdAt: this.clock(), updatedAt: this.clock() }; return record;
+    });
+    return staged.reversal.status === "posted" ? staged : this.#postSettlementReversal(ownerId, collection, recordId);
+  }
+
+  async #postSettlementReversal(ownerId, collection, recordId) {
+    const owner = ownerState(this.owners, ownerId); const record = owner?.[collection].find((item) => item.id === recordId); const label = collection === "payments" ? "Payment" : "Credit note";
+    if (!record?.reversal) fail(`${label} reversal not found`, 404); if (record.reversal.status === "posted") return clone(record);
+    const journal = await this.ledger.reverse(ownerId, record.ledgerJournalId, { accountingDate: record.reversal.accountingDate, reason: record.reversal.reason, idempotencyKey: `receivables:${collection}:${record.id}:reversal` });
+    return this.#commit((owners) => {
+      const currentOwner = ownerState(owners, ownerId); const current = currentOwner?.[collection].find((item) => item.id === recordId); const invoice = currentOwner?.invoices.find((item) => item.id === current?.invoiceId);
+      if (!current?.reversal || !invoice) fail(`${label} reversal not found`, 404); if (current.reversal.ledgerJournalId && current.reversal.ledgerJournalId !== journal.id) fail(`${label} reversal ledger receipt changed`, 409);
+      current.reversal.ledgerJournalId = journal.id; current.reversal.status = "posted"; current.reversal.updatedAt = this.clock(); refreshInvoice(currentOwner, invoice); invoice.updatedAt = current.reversal.updatedAt; return current;
+    });
+  }
+
   async reconcilePending(ownerId) {
     assertOwner(ownerId); const owner = ownerState(this.owners, ownerId); const pending = [
       ...(owner?.invoices ?? []).filter((item) => item.status === "pending_post").map((item) => () => this.#postPending(ownerId, item.id)),
       ...(owner?.payments ?? []).filter((item) => item.status === "pending_post").map((item) => () => this.#postPayment(ownerId, item.id)),
       ...(owner?.credits ?? []).filter((item) => item.status === "pending_post").map((item) => () => this.#postCredit(ownerId, item.id)),
+      ...(owner?.payments ?? []).filter((item) => item.reversal?.status === "pending_post").map((item) => () => this.#postSettlementReversal(ownerId, "payments", item.id)),
+      ...(owner?.credits ?? []).filter((item) => item.reversal?.status === "pending_post").map((item) => () => this.#postSettlementReversal(ownerId, "credits", item.id)),
     ]; let reconciled = 0; let failed = 0;
     for (const post of pending) { try { await post(); reconciled++; } catch { failed++; } }
     return { reconciled, failed };
@@ -248,6 +282,12 @@ export class ReceivablesStore {
       buckets[key].count++; buckets[key].totalMinor += invoice.outstandingMinor;
     }
     const totalOutstandingMinor = Object.values(buckets).reduce((sum, bucket) => sum + bucket.totalMinor, 0); return clone({ asOf: through, currency: ownerState(this.owners, ownerId)?.currency ?? null, buckets, totalOutstandingMinor });
+  }
+
+  overdueInvoices(ownerId, { asOf, limit = 500 } = {}) {
+    assertOwner(ownerId); const through = date(asOf, "Overdue date");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) fail("Overdue invoice limit is invalid");
+    return clone((ownerState(this.owners, ownerId)?.invoices ?? []).filter((invoice) => invoice.ledgerJournalId && invoice.outstandingMinor > 0 && invoice.dueDate < through).sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.number.localeCompare(right.number)).slice(0, limit));
   }
 
   listInvoices(ownerId, { cursor = 0, limit = 100 } = {}) {

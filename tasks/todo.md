@@ -40,9 +40,11 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 - [x] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
   - Evidence: owner approved on 2026-11-26.
 - [x] Build the receivables store and ledger reconciliation: configuration, invoice numbering, one quote/one invoice, partial payments, credit notes, aging, concurrency and crash recovery.
-  - Evidence: 12 focused receivables cases and the 49-case foundation phase pass on 2026-11-26, including restart, concurrency, idempotency, tenant isolation, tamper rejection and interrupted-post reconciliation.
-- [ ] Add authenticated receivables APIs, mutation audit events, encrypted recovery/export and printable invoice projection.
-- [ ] Add the owner invoice/receivables workspace, accepted-quote conversion and idempotent overdue tasks.
+  - Evidence: 15 focused receivables cases pass on 2026-11-27, including restart, concurrency, idempotency, tenant isolation, tamper rejection, settlement reversal and interrupted-post reconciliation.
+- [x] Add authenticated receivables APIs, mutation audit events, encrypted recovery/export and printable invoice projection.
+  - Evidence: real-server acceptance covers authentication, cross-owner not-found behavior, conversion, settlement, credit, print, audit and owner export; receivables live under the encrypted data-root backup boundary.
+- [x] Add the owner invoice/receivables workspace, accepted-quote conversion and idempotent overdue tasks.
+  - Evidence: lazy-loaded responsive workspace, production dashboard build, deterministic monthly overdue task keys and concurrent task-store replay coverage pass on 2026-11-27.
 - [ ] Build supplier expenses/payables, bank import/reconciliation and core financial statements.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
