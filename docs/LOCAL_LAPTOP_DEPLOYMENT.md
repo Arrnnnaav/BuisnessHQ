@@ -37,7 +37,7 @@ These private test artifacts are currently unsigned. Windows may show an unknown
 ## First-run check
 
 1. Open BusinessOS and create the local owner workspace.
-2. Save the recovery code somewhere separate from the laptop.
+2. Open **Settings**, create a recovery code, and save it somewhere separate from the laptop.
 3. Open **Tasks**, add a disposable task, close BusinessOS and open it again.
 4. Sign in and confirm the task remains.
 5. Open **Settings**, create an encrypted `.bos` backup and keep its password separately.
@@ -59,7 +59,7 @@ npm run build:desktop
 npm run verify:desktop:local
 ```
 
-The verification uses temporary synthetic workspaces. It checks package hashes, starts the packaged server, then launches the real portable executable twice and confirms workspace, sign-in and task persistence across restart.
+The verification uses temporary synthetic workspaces. It checks package hashes, starts the packaged server, then launches the real portable executable twice. It verifies business setup, a task, CRM and quotation installation, a reviewed prospect, a linked quote, sign-in and record persistence across restart.
 
 ## If BusinessOS does not open
 
