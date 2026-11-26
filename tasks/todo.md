@@ -37,7 +37,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 
 ### Dependent modules
 
-- [ ] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
+- [x] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
+  - Evidence: owner approved on 2026-11-26.
 - [ ] Build the receivables store and ledger reconciliation: configuration, invoice numbering, one quote/one invoice, partial payments, credit notes, aging, concurrency and crash recovery.
 - [ ] Add authenticated receivables APIs, mutation audit events, encrypted recovery/export and printable invoice projection.
 - [ ] Add the owner invoice/receivables workspace, accepted-quote conversion and idempotent overdue tasks.

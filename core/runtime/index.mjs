@@ -37,6 +37,7 @@ export { CapabilityRegistry } from "../plugins/capability-registry.mjs";
 export { PluginLifecycle, DEFAULT_APPS } from "../plugins/plugin-lifecycle.mjs";
 export { TaskStore } from "../tasks/task-store.mjs";
 export { LedgerStore } from "../accounting/ledger-store.mjs";
+export { ReceivablesStore } from "../accounting/receivables-store.mjs";
 export { GuideService } from "../guide/guide-service.mjs";
 export { GuideActions } from "../guide/guide-actions.mjs";
 export { CapabilityRecommender } from "../guide/capability-recommender.mjs";

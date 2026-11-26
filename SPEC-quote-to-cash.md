@@ -1,6 +1,6 @@
 # Specification: quote to cash
 
-**Status:** awaiting owner approval
+**Status:** approved by owner on 26 November 2026
 
 **Prepared:** 26 November 2026
 
