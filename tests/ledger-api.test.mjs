@@ -54,6 +54,10 @@ test("ledger API authenticates, isolates owners, validates boundaries and audits
     assert.equal((await call("/api/accounting/entries", { method: "POST", token, input: { ...journal, sourceReference: "pos:2", idempotencyKey: "pos:2" } })).status, 400);
     const integrity = await call("/api/accounting/integrity", { token });
     assert.equal(integrity.data.valid, true);
+    const exported = await call("/api/workspace/export", { token });
+    assert.equal(exported.data.data.accounting.functionalCurrency, "INR");
+    assert.equal(exported.data.data.accounting.entries.length, 2);
+    assert.equal(exported.data.data.accounting.integrity.valid, true);
     completed = true;
   } finally {
     if (child.exitCode === null) await new Promise((resolve) => { child.once("exit", resolve); child.send({ type: "businessos.shutdown" }); });

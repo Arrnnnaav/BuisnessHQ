@@ -9,6 +9,7 @@ import { CredentialVault } from "../core/security/credential-vault.mjs";
 import { TenantStore } from "../core/data/tenant-store.mjs";
 import { TaskStore } from "../core/tasks/task-store.mjs";
 import { CustomerWorkStore } from "../core/data/customer-work-store.mjs";
+import { LedgerStore } from "../core/accounting/ledger-store.mjs";
 import { storeCustomerPair } from "../core/sync/customer-pair-key-store.mjs";
 import { storeTaskPair } from "../core/sync/pair-key-store.mjs";
 import { cancelPairInvitation } from "../core/sync/task-pair-workflow.mjs";
@@ -37,6 +38,9 @@ try {
   await customers.create(account.user.id, "contacts", { name: "Backup customer" });
   await storeCustomerPair({ vault, customers, tenantId: account.user.id, deviceId: "device-a", peerId: "device-b", key: randomBytes(32) });
   await customers.issueCustomerSyncChallenge("other-owner", "device-b");
+  const ledger = new LedgerStore({ stateFile: join(source, "ledger.json") }); await ledger.load();
+  const initializedLedger = await ledger.initialize(account.user.id, { functionalCurrency: "INR", accounts: [{ code: "1000", name: "Cash", type: "asset" }, { code: "4000", name: "Sales", type: "revenue" }] });
+  await ledger.post(account.user.id, { accountingDate: "2026-11-26", description: "Backup sale", sourceReference: "sale:backup", idempotencyKey: "sale:backup", lines: [{ accountId: initializedLedger.accounts[0].id, side: "debit", amountMinor: 9900 }, { accountId: initializedLedger.accounts[1].id, side: "credit", amountMinor: 9900 }] });
   await mkdir(join(source, "artifacts")); const binary = Buffer.from([0, 255, 123, 0]); await writeFile(join(source, "artifacts", "file.bin"), binary);
   const output = join(root, "backup.bos");
   const release = acquireDataRootLock(source);
@@ -44,7 +48,7 @@ try {
   finally { release(); }
   await assert.rejects(readFile(output), { code: "ENOENT" });
   const backed = await backupRuntime({ dataRoot: source, output, password });
-  assert.equal(backed.files, 7);
+  assert.equal(backed.files, 8);
   const encrypted = await readFile(output); assert.equal(encrypted.includes(Buffer.from("synthetic-secret")), false);
   const recovered = join(root, "recovered"); const restoreResult = await restoreRuntime({ input: output, dataRoot: recovered, password });
   assert.equal(restoreResult.syncPairsCleared, 2);
@@ -58,6 +62,9 @@ try {
   assert.equal(restoredTasks.list(account.user.id)[0].title, "Preserve this task");
   await assert.rejects(restoredTasks.acceptSyncSnapshot(account.user.id, "device-b", randomBytes(32), {}, []), /pairing not found/);
   assert.deepEqual(await readFile(join(recovered, "artifacts", "file.bin")), binary);
+  const restoredLedger = new LedgerStore({ stateFile: join(recovered, "ledger.json") }); await restoredLedger.load();
+  assert.equal(restoredLedger.trialBalance(account.user.id).totalDebitsMinor, 9900);
+  assert.equal(restoredLedger.verifyIntegrity(account.user.id).valid, true);
   const restoredVault = new CredentialVault({ stateFile: join(recovered, "vault.json"), keyFile: join(recovered, ".vault-key") }); await restoredVault.load();
   assert.equal(restoredVault.get(account.user.id, "email"), "synthetic-secret");
   assert.equal(Object.keys(restoredVault.entries).some((entry) => entry.includes(":task_sync_")), false);

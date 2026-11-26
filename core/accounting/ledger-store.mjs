@@ -295,4 +295,11 @@ export class LedgerStore {
     if (!ledger) return { valid: false, reason: "Ledger not found" };
     return clone(verifyJournalChain(ledger.entries, ledger.integrityHead));
   }
+
+  exportData(ownerId) {
+    assertOwner(ownerId);
+    const ledger = ledgerFor(this.ledgers, ownerId);
+    if (!ledger) return null;
+    return clone({ functionalCurrency: ledger.functionalCurrency, accounts: ledger.accounts, periods: ledger.periods, entries: ledger.entries, integrity: verifyJournalChain(ledger.entries, ledger.integrityHead) });
+  }
 }
