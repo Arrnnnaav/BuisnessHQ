@@ -8,6 +8,12 @@ Delivered so far: runtime/account hardening, encrypted stopped-writer backup/res
 
 Verification uses isolated temporary data and synthetic owners. Live customer data, publication, payments and deployment acceptance require named configured environments.
 
+## Desktop private-handoff completion (2026-11-26)
+
+The immediate release target is now a dependable, private/local Windows handoff, not the full hosted SaaS backlog below. The feature and agent source of truth for this milestone is `docs/DESKTOP_FEATURE_AGENT_AUDIT.md`.
+
+Ordered work: verify the exact portable artifact across the core owner journey; inventory every app, agent and research source with honest readiness boundaries; run the unchanged local package gate; then perform the final acceptance checklist on a separate Windows laptop. Hosted identity, subscriptions, public intake and provider webhooks are separate expansions and do not block the private single-laptop milestone.
+
 ## Feature-by-feature queue (2026-10-18)
 
 The ordered inventory and research log live in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`. For each feature: verify the current code, inspect current company/product and repository evidence with REA, implement one vertical slice, run focused and E2E checks, record remaining gaps. Do not claim competitor parity from a marketing page or local tests as live-provider acceptance.

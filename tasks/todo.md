@@ -1,5 +1,16 @@
 # E2E implementation tasks
 
+## Desktop private/local handoff (2026-11-26)
+
+- [x] Package installer and single-file portable Windows artifacts with a hash manifest and `START_HERE.md`.
+- [x] Verify the exact portable executable for first run, business profile, task, CRM installation, prospect, quote, restart, sign-in and persistence.
+- [x] Audit all 19 app manifests, first-party agent/skill/connector packages, specialist agent teams and research sources; record real, preview, planned and hosted-only boundaries.
+- [x] Keep experimental device sync disabled in the handoff build.
+- [ ] Complete `docs/DESKTOP_ACCEPTANCE.md` on the actual recipient laptop for the exact portable hash.
+- [ ] Record the recipient support contact and backup/recovery handoff.
+
+Evidence: [desktop feature and agent audit](../docs/DESKTOP_FEATURE_AGENT_AUDIT.md) and [local laptop deployment guide](../docs/LOCAL_LAPTOP_DEPLOYMENT.md).
+
 ## 1. Atomic state snapshots
 - [x] Add a shared JSON writer with unique temporary files, serialized same-process writes, flushed contents and error cleanup.
 - [x] Route the foundation stores listed in the build progress report through it without changing file formats.

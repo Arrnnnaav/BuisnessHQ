@@ -4,6 +4,8 @@
 **Purpose:** finish the Windows desktop product, make it useful for small-business owners, and prove that the exact release is safe to deliver.
 **Status:** active implementation plan. Local engineering has reached an unsigned release-candidate checkpoint; external signing, clean-machine acceptance, GitHub CI, pilot and commercial decisions remain open. No unchecked item is a claim that work has been completed.
 
+**Feature and agent audit:** the current 19-app catalog, agent boundaries, exact portable-artifact coverage and remaining private-handoff work are recorded in [Desktop feature and agent audit](DESKTOP_FEATURE_AGENT_AUDIT.md).
+
 ## 1. What success means
 
 A small-business owner can install BusinessOS on a supported Windows computer, create or recover a workspace, record business details, find and review prospective customers, manage leads and appointments, produce a reviewed quote, back up and restore data, and get help when something fails. The signed release must pass the checks below on real clean machines. Data must survive restart, upgrade, backup/restore and ordinary uninstall.
@@ -23,6 +25,7 @@ The broader requested goal also includes dependable **multi-device sync** and a 
 
 - The clean local candidate builds an unsigned Windows test installer. The generated `dist-desktop/desktop-build.json` is the authoritative local record of its source commit and SHA-256; every rebuild changes that evidence. Package integrity, archive-secret, packaged-server and packaged research-browser checks pass. The release gate correctly reports **BLOCKED** because both binaries are unsigned and no clean-machine acceptance receipt exists for the exact hash.
 - Source tests, desktop-core tests and several isolated packaged walkthroughs have passed, including sign-in, recovery, tasks, research-to-quote, event logs and encrypted backup/restore. Some dialogs and network failures were simulated. These do not establish clean-installed-app acceptance.
+- The exact portable executable now also passes an isolated first-run owner journey covering business profile, tasks, CRM and quotation installation, a reviewed prospect, a linked quote, clean shutdown, relaunch, sign-in and persistence. This strengthens artifact evidence but does not replace the recipient-laptop acceptance receipt.
 - Customer and task sync have passed isolated two-profile experiments. They still need independent security review and testing on two actual installed computers.
 - Live Agent Reach 1.6.0 search has returned schema 1 results and a synthetic lead retained its source. All five research sources now have pinned reviewed revisions, support/privacy guidance and bounded import/connector tests; representative Finder and Scout upstream examples pass as demo data. Clean-machine Agent Reach setup, real pilot relevance and commercial/provider acceptance remain open. See [research source compatibility](RESEARCH_SOURCE_COMPATIBILITY.md).
 - The release candidate is isolated on local branch `release/desktop-0.1-candidate` in coherent local commits and the working tree was clean at the recorded build. The verification workflow is tracked in this candidate. GitHub `main` protection and an actual hosted workflow run remain unverified; do not push, merge or publish until review and release authorization are supplied.
