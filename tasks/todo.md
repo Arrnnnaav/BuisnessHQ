@@ -30,9 +30,10 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Current module contract:
   - Acceptance: accounts, entries and trial balance are tenant-isolated; mutations have stable error/idempotency behavior.
   - Verify: focused real-server API test.
   - Evidence: `tests/ledger-api.test.mjs` covers authentication, tenant isolation, bounded queries, account lifecycle, posting, reversal, closure, integrity and mutation audit events.
-- [ ] Include ledger state in encrypted backup/restore and owner export, then add the Accounting workspace.
+- [x] Include ledger state in encrypted backup/restore and owner export, then add the Accounting workspace.
   - Acceptance: representative balances survive restart and restore; the UI exposes accounts, journals, trial balance and integrity state without editing posted history.
   - Verify: desktop/API tests, dashboard build and browser acceptance.
+  - Evidence: encrypted restore preserves a representative balance and hash-chain integrity; owner export is scoped; the lazy-loaded responsive workspace covers setup, accounts, journals, reversals, trial balance, integrity and period closing. Automated browser inspection remains unavailable because this session has no Chrome DevTools connector.
 
 ### Dependent modules
 

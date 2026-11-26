@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useState } from "react";
 import { BrowserRouter, createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider, Routes } from "react-router-dom";
 import { SignIn } from "../core/auth/SignIn.jsx";
 import { session } from "../services/api.js";
@@ -20,6 +20,8 @@ import { SettingsPage } from "../core/settings/SettingsPage.jsx";
 import { PointAIGuidePage } from "../core/pointai/PointAIGuidePage.jsx";
 import { PublicBookingPage } from "../core/booking/PublicBookingPage.jsx";
 
+const AccountingPage = lazy(() => import("../core/accounting/AccountingPage.jsx").then((module) => ({ default: module.AccountingPage })));
+
 const NavigationContext = createContext(null);
 const RoutedShell = () => <AppShell navigation={useContext(NavigationContext)} badges={{}} company="BusinessOS" />;
 const RoutedApps = () => <AppsPage navigation={useContext(NavigationContext)} />;
@@ -39,6 +41,7 @@ function AuthenticatedApp({ navigation }) {
       <Route path="/ask" element={<AskPage />} />
       <Route path="/business-profile" element={<BusinessProfilePage />} />
       <Route path="/tasks" element={<TasksPage />} />
+      <Route path="/accounting" element={<Suspense fallback={<p className="notice" role="status">Loading accounting…</p>}><AccountingPage /></Suspense>} />
       <Route path="/apps" element={<RoutedApps />} />
       <Route path="/marketplace" element={<RoutedMarketplace />} />
       <Route path="/connections" element={<ConnectionsPage />} />
