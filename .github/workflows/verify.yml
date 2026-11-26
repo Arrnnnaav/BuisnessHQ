@@ -110,7 +110,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $files = @("dist-desktop/BusinessOS Setup $version.exe", "dist-desktop/BusinessOS Portable $version.exe", "dist-desktop/win-unpacked/BusinessOS.exe", "dist-desktop/desktop-build.json")
+          $files = @("dist-desktop/BusinessOS Setup $version.exe", "dist-desktop/BusinessOS Portable $version.exe", "dist-desktop/win-unpacked/BusinessOS.exe", "dist-desktop/desktop-build.json", "dist-desktop/START_HERE.md")
           foreach ($file in $files) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing test artifact file: $file" }
           }
@@ -123,6 +123,7 @@ jobs:
             dist-desktop/BusinessOS Portable *.exe
             dist-desktop/win-unpacked/BusinessOS.exe
             dist-desktop/desktop-build.json
+            dist-desktop/START_HERE.md
           if-no-files-found: error
           compression-level: 0
       - name: Build signed acceptance candidate
@@ -194,5 +195,6 @@ jobs:
             dist-desktop/BusinessOS Portable *.exe
             dist-desktop/win-unpacked/BusinessOS.exe
             dist-desktop/desktop-build.json
+            dist-desktop/START_HERE.md
           if-no-files-found: error
           compression-level: 0

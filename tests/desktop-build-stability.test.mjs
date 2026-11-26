@@ -11,8 +11,9 @@ test("release provenance requires a clean revision and tracked package inputs", 
   const root = await mkdtemp(join(tmpdir(), "bos-build-git-"));
   const git = (args) => { const result = spawnSync("git", args, { cwd: root, encoding: "utf8", timeout: 15000 }); assert.equal(result.status, 0, result.stderr); };
   try {
-    for (const directory of [...desktopInputDirectories, "scripts", "node_modules/vite/bin", "node_modules/electron-builder"]) await mkdir(join(root, directory), { recursive: true });
+    for (const directory of [...desktopInputDirectories, "scripts", "docs", "node_modules/vite/bin", "node_modules/electron-builder"]) await mkdir(join(root, directory), { recursive: true });
     for (const file of desktopInputFiles) await writeFile(join(root, file), "fixture");
+    await writeFile(join(root, "docs/LOCAL_LAPTOP_DEPLOYMENT.md"), "fixture guide");
     await writeFile(join(root, "package.json"), JSON.stringify({ version: "0.1.0", type: "module" }));
     for (const file of ["build-desktop.mjs", "desktop-build-inputs.mjs"]) await copyFile(resolve("scripts", file), join(root, "scripts", file));
     await writeFile(join(root, "node_modules/vite/bin/vite.js"), "import {writeFileSync} from 'node:fs'; writeFileSync('dist/index.html','generated');");
@@ -28,6 +29,7 @@ test("release provenance requires a clean revision and tracked package inputs", 
     const manifest = JSON.parse(await readFile(join(root, "dist-desktop/desktop-build.json"), "utf8"));
     assert.equal(manifest.schemaVersion, 3);
     assert.match(manifest.portableSha256, /^[a-f0-9]{64}$/);
+    assert.equal(await readFile(join(root, "dist-desktop/START_HERE.md"), "utf8"), "fixture guide");
     assert.equal(manifest.sourceCommit, original.commit);
     assert.equal(manifest.sourceClean, true);
     git(["update-index", "--assume-unchanged", ".gitignore"]);
@@ -55,7 +57,7 @@ test("release provenance requires a clean revision and tracked package inputs", 
 test("desktop packaging refuses common secret files in included source directories", async () => {
   const root = await mkdtemp(join(tmpdir(), "bos-build-secrets-"));
   try {
-    for (const directory of [...desktopInputDirectories, "scripts"]) await mkdir(join(root, directory), { recursive: true });
+    for (const directory of [...desktopInputDirectories, "scripts", "docs"]) await mkdir(join(root, directory), { recursive: true });
     for (const file of desktopInputFiles) await writeFile(join(root, file), "fixture");
     const secret = join(root, "plugins", ".env.production");
     await writeFile(secret, "synthetic-only");
@@ -69,7 +71,7 @@ test("desktop packaging refuses common secret files in included source directori
 test("desktop build refuses source changes during dashboard compilation", async () => {
   const root = await mkdtemp(join(tmpdir(), "bos-build-stability-"));
   try {
-    for (const directory of [...desktopInputDirectories, "scripts", "node_modules/vite/bin", "node_modules/electron-builder"]) await mkdir(join(root, directory), { recursive: true });
+    for (const directory of [...desktopInputDirectories, "scripts", "docs", "node_modules/vite/bin", "node_modules/electron-builder"]) await mkdir(join(root, directory), { recursive: true });
     for (const file of desktopInputFiles) await writeFile(join(root, file), "fixture");
     await writeFile(join(root, "package.json"), JSON.stringify({ version: "0.1.0", type: "module" }));
     for (const file of ["build-desktop.mjs", "desktop-build-inputs.mjs"]) await copyFile(resolve("scripts", file), join(root, "scripts", file));

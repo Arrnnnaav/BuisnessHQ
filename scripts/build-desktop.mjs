@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { desktopGitState, desktopInputDigest } from "./desktop-build-inputs.mjs";
 
@@ -31,4 +31,5 @@ const gitAfterBuild = desktopGitState(root);
 if (JSON.stringify(gitBeforeBuild) !== JSON.stringify(gitAfterBuild)) throw new Error("Git source state changed during packaging; rebuild from a stable checkout");
 const output = resolve(root, "dist-desktop");
 await mkdir(output, { recursive: true });
+await copyFile(resolve(root, "docs/LOCAL_LAPTOP_DEPLOYMENT.md"), resolve(output, "START_HERE.md"));
 await writeFile(resolve(output, "desktop-build.json"), `${JSON.stringify({ schemaVersion: 3, version, inputSha256: after.sha256, inputFileCount: after.fileCount, sourceCommit: gitAfterBuild?.commit ?? null, sourceClean: gitAfterBuild?.clean ?? false, installerSha256: await hashFile(resolve(output, `BusinessOS Setup ${version}.exe`)), portableSha256: await hashFile(resolve(output, `BusinessOS Portable ${version}.exe`)), executableSha256: await hashFile(resolve(output, "win-unpacked/BusinessOS.exe")), asarSha256: await hashFile(resolve(output, "win-unpacked/resources/app.asar")) }, null, 2)}\n`, { flag: "w" });

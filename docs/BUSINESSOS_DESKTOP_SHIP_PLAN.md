@@ -8,6 +8,8 @@
 
 A small-business owner can install BusinessOS on a supported Windows computer, create or recover a workspace, record business details, find and review prospective customers, manage leads and appointments, produce a reviewed quote, back up and restore data, and get help when something fails. The signed release must pass the checks below on real clean machines. Data must survive restart, upgrade, backup/restore and ordinary uninstall.
 
+For the narrower private/local laptop handoff, the build also provides a single-file portable executable and `START_HERE.md`. That milestone is satisfied when the exact portable artifact passes package verification plus real first-run, restart, sign-in and persistence checks in an isolated Windows profile. Public distribution remains subject to signing and the broader gates below.
+
 The broader requested goal also includes dependable **multi-device sync** and a useful research pipeline covering Agent Reach, Google Maps Scraper Kit, First Customer Finder, Lead Signal Scout and YC Outreach. A single-machine launch can be an earlier milestone, but it does **not** complete that broader goal if sync or the intended research capabilities remain unfinished.
 
 ### Scope decisions already recorded
