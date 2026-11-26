@@ -37,6 +37,9 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 
 ### Dependent modules
 
+- [ ] Confirm the India billing contract in [SPEC-india-billing.md](../SPEC-india-billing.md), including GST modes, owner-entered tax applicability and no fabricated IRN/QR data.
+- [ ] Confirm the approved publishing contract in [SPEC-social-publishing.md](../SPEC-social-publishing.md), including exact approval and the hosted-media requirement for image publishing.
+
 - [x] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
   - Evidence: owner approved on 2026-11-26.
 - [x] Build the receivables store and ledger reconciliation: configuration, invoice numbering, one quote/one invoice, partial payments, credit notes, aging, concurrency and crash recovery.
