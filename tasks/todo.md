@@ -39,7 +39,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 
 - [x] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
   - Evidence: owner approved on 2026-11-26.
-- [ ] Build the receivables store and ledger reconciliation: configuration, invoice numbering, one quote/one invoice, partial payments, credit notes, aging, concurrency and crash recovery.
+- [x] Build the receivables store and ledger reconciliation: configuration, invoice numbering, one quote/one invoice, partial payments, credit notes, aging, concurrency and crash recovery.
+  - Evidence: 12 focused receivables cases and the 49-case foundation phase pass on 2026-11-26, including restart, concurrency, idempotency, tenant isolation, tamper rejection and interrupted-post reconciliation.
 - [ ] Add authenticated receivables APIs, mutation audit events, encrypted recovery/export and printable invoice projection.
 - [ ] Add the owner invoice/receivables workspace, accepted-quote conversion and idempotent overdue tasks.
 - [ ] Build supplier expenses/payables, bank import/reconciliation and core financial statements.

@@ -98,3 +98,66 @@ test("rejects draft, foreign-owner, changed-currency and malformed quote snapsho
     assert.equal(receivables.listInvoices(owner).data.length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("records partial and full payments exactly once and refuses overpayment", async () => {
+  const { root, ledger, receivables, ids } = await fixture();
+  try {
+    const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput());
+    const firstInput = { accountingDate: "2026-11-30", amountMinor: 10000, method: "bank", externalReference: "BANK-1", idempotencyKey: "payment:1" };
+    const first = await receivables.recordPayment(owner, invoice.id, firstInput); const replay = await receivables.recordPayment(owner, invoice.id, structuredClone(firstInput));
+    assert.equal(first.id, replay.id); assert.equal(first.status, "posted");
+    assert.equal(receivables.getInvoice(owner, invoice.id).status, "partially_paid"); assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 15000);
+    const second = await receivables.recordPayment(owner, invoice.id, { accountingDate: "2026-12-01", amountMinor: 15000, method: "cash", externalReference: "CASH-1", idempotencyKey: "payment:2" });
+    assert.equal(second.amountMinor, 15000); assert.equal(receivables.getInvoice(owner, invoice.id).status, "paid"); assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 0);
+    await assert.rejects(() => receivables.recordPayment(owner, invoice.id, { ...firstInput, idempotencyKey: "overpay", amountMinor: 1 }), /outstanding/);
+    const journals = ledger.listEntries(owner).data; assert.equal(journals.length, 3);
+    assert.deepEqual(journals[1].lines.map((line) => [line.accountId, line.side]), [[ids["1000"], "debit"], [ids["1100"], "credit"]]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("serializes concurrent payments so their total cannot exceed outstanding", async () => {
+  const { root, receivables } = await fixture();
+  try {
+    const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput());
+    const results = await Promise.allSettled([1, 2].map((number) => receivables.recordPayment(owner, invoice.id, { accountingDate: "2026-12-01", amountMinor: 20000, method: "bank", externalReference: `BANK-${number}`, idempotencyKey: `concurrent:${number}` })));
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1); assert.equal(results.filter((result) => result.status === "rejected").length, 1);
+    assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 5000);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("issues ordered credit notes and derives credited invoice status", async () => {
+  const { root, ledger, receivables, ids } = await fixture();
+  try {
+    const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput());
+    const first = await receivables.issueCredit(owner, invoice.id, { accountingDate: "2026-11-28", amountMinor: 5000, reason: "Scope reduced", idempotencyKey: "credit:1" });
+    assert.equal(first.number, "CN-2026-000001"); assert.equal(first.status, "posted"); assert.equal(receivables.getInvoice(owner, invoice.id).status, "credited"); assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 20000);
+    const second = await receivables.issueCredit(owner, invoice.id, { accountingDate: "2026-11-29", amountMinor: 20000, reason: "Order cancelled", idempotencyKey: "credit:2" });
+    assert.equal(second.number, "CN-2026-000002"); assert.equal(receivables.getInvoice(owner, invoice.id).status, "voided_by_full_credit");
+    await assert.rejects(() => receivables.issueCredit(owner, invoice.id, { accountingDate: "2026-11-30", amountMinor: 1, reason: "Too much", idempotencyKey: "credit:3" }), /outstanding/);
+    const creditJournal = ledger.listEntries(owner).data[1]; assert.deepEqual(creditJournal.lines.map((line) => [line.accountId, line.side]), [[ids["4000"], "debit"], [ids["1100"], "credit"]]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("reports aging buckets that reconcile to invoice outstanding", async () => {
+  const { root, receivables } = await fixture();
+  try {
+    const dates = ["2026-12-31", "2026-12-15", "2026-11-15", "2026-10-15", "2026-09-15"];
+    for (const [index, dueDate] of dates.entries()) await receivables.issueFromQuote(owner, acceptedQuote(`aging-${index}`), issueInput({ issueDate: "2026-08-01", dueDate, idempotencyKey: `aging:${index}` }));
+    const report = receivables.aging(owner, { asOf: "2026-12-31" });
+    assert.deepEqual(Object.fromEntries(Object.entries(report.buckets).map(([key, value]) => [key, value.totalMinor])), { current: 25000, days1To30: 25000, days31To60: 25000, days61To90: 25000, days91Plus: 25000 });
+    assert.equal(report.totalOutstandingMinor, 125000); assert.equal(report.totalOutstandingMinor, Object.values(report.buckets).reduce((sum, bucket) => sum + bucket.totalMinor, 0));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("reconciles a payment after an interrupted ledger post", async () => {
+  let fail = false;
+  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), post: (...args) => fail ? Promise.reject(new Error("synthetic payment outage")) : ledger.post(...args) });
+  const { root, ledger, receivables } = await fixture({ ledgerAdapter: adapter });
+  try {
+    const invoice = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput()); fail = true;
+    await assert.rejects(() => receivables.recordPayment(owner, invoice.id, { accountingDate: "2026-11-30", amountMinor: 10000, method: "bank", externalReference: "BANK-PENDING", idempotencyKey: "payment:pending" }), /payment outage/);
+    assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 25000); fail = false;
+    assert.deepEqual(await receivables.reconcilePending(owner), { reconciled: 1, failed: 0 });
+    assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 15000); assert.equal(ledger.listEntries(owner).data.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

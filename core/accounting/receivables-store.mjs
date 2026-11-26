@@ -9,6 +9,8 @@ const text = (value, label, max = 200) => { if (typeof value !== "string" || !va
 const date = (value, label) => { if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) fail(`${label} must use a valid YYYY-MM-DD date`); return value; };
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const ownerState = (owners, ownerId) => owners.find((owner) => owner.ownerId === ownerId) ?? null;
+const PAYMENT_METHODS = new Set(["cash", "bank", "external"]);
+const optionalText = (value, label, max = 200) => value == null || value === "" ? "" : text(value, label, max);
 const snapshot = (value, fields, required = []) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("Quote snapshot is incomplete");
   const result = {};
@@ -33,20 +35,51 @@ function validateQuote(ownerId, quote, currency) {
   return { id: text(quote.id, "Quote ID"), title: text(quote.title, "Quote title"), tenantId: ownerId, approvedHash: quote.approvedHash, currency, totalMinor: total, lines, contactSnapshot: snapshot(quote.contactSnapshot, ["name", "company", "email", "phone"], ["name"]), sellerSnapshot: snapshot(quote.sellerSnapshot, ["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"]) };
 }
 
+function refreshInvoice(owner, invoice) {
+  const paid = owner.payments.filter((item) => item.invoiceId === invoice.id && item.status === "posted").reduce((sum, item) => sum + item.amountMinor, 0);
+  const credited = owner.credits.filter((item) => item.invoiceId === invoice.id && item.status === "posted").reduce((sum, item) => sum + item.amountMinor, 0);
+  invoice.outstandingMinor = invoice.totalMinor - paid - credited;
+  if (invoice.outstandingMinor === 0) invoice.status = credited === invoice.totalMinor ? "voided_by_full_credit" : "paid";
+  else if (paid > 0) invoice.status = "partially_paid";
+  else if (credited > 0) invoice.status = "credited";
+  else invoice.status = invoice.ledgerJournalId ? "issued" : "pending_post";
+  return invoice;
+}
+
+function reservedOutstanding(owner, invoice) {
+  const pending = [...owner.payments, ...owner.credits].filter((item) => item.invoiceId === invoice.id && item.status === "pending_post").reduce((sum, item) => sum + item.amountMinor, 0);
+  return invoice.outstandingMinor - pending;
+}
+
 function validateState(state) {
   if (!state || state.schemaVersion !== SCHEMA_VERSION || !Array.isArray(state.owners)) fail("Invalid receivables state");
   const owners = new Set();
   for (const owner of state.owners) {
     assertOwner(owner?.ownerId);
-    if (owners.has(owner.ownerId) || typeof owner.currency !== "string" || !owner.currency || !owner.settings || typeof owner.settings !== "object" || !owner.settings.receivableAccountId || !owner.settings.revenueAccountId || !owner.settings.settlementAccountId || !owner.counters || typeof owner.counters !== "object" || Array.isArray(owner.counters) || Object.entries(owner.counters).some(([year, counter]) => !/^\d{4}$/.test(year) || !Number.isSafeInteger(counter) || counter < 1 || counter > 999999) || !Array.isArray(owner.invoices)) fail("Invalid or duplicate receivables owner state");
+    if (owners.has(owner.ownerId) || typeof owner.currency !== "string" || !owner.currency || !owner.settings || typeof owner.settings !== "object" || !owner.settings.receivableAccountId || !owner.settings.revenueAccountId || !owner.settings.settlementAccountId || !owner.counters || typeof owner.counters !== "object" || Array.isArray(owner.counters) || Object.entries(owner.counters).some(([year, counter]) => !/^\d{4}$/.test(year) || !Number.isSafeInteger(counter) || counter < 1 || counter > 999999) || !owner.creditCounters || typeof owner.creditCounters !== "object" || Array.isArray(owner.creditCounters) || Object.entries(owner.creditCounters).some(([year, counter]) => !/^\d{4}$/.test(year) || !Number.isSafeInteger(counter) || counter < 1 || counter > 999999) || !Array.isArray(owner.invoices) || !Array.isArray(owner.payments) || !Array.isArray(owner.credits)) fail("Invalid or duplicate receivables owner state");
     owners.add(owner.ownerId); const ids = new Set(); const numbers = new Set(); const quotes = new Set(); const keys = new Set();
     for (const invoice of owner.invoices) {
       const number = invoice?.number?.match(/^INV-(\d{4})-(\d{6})$/); let total = 0;
+      date(invoice?.issueDate, "Invoice issue date"); date(invoice?.dueDate, "Invoice due date");
       if (Array.isArray(invoice?.lines)) for (const line of invoice.lines) total += Number.isSafeInteger(line?.amountMinor) ? line.amountMinor : Number.NaN;
       const expectedRequest = invoice ? digest({ sourceQuoteId: invoice.sourceQuoteId, approvedHash: invoice.sourceQuoteHash, issueDate: invoice.issueDate, dueDate: invoice.dueDate, idempotencyKey: invoice.idempotencyKey }) : null;
-      if (!invoice?.id || ids.has(invoice.id) || numbers.has(invoice.number) || quotes.has(invoice.sourceQuoteId) || keys.has(invoice.idempotencyKey) || invoice.ownerId !== owner.ownerId || invoice.currency !== owner.currency || !number || number[1] !== invoice.issueDate?.slice(0, 4) || owner.counters[number[1]] < Number(number[2]) || invoice.dueDate < invoice.issueDate || !Array.isArray(invoice.lines) || !invoice.lines.length || total !== invoice.totalMinor || !invoice.posting || !invoice.posting.receivableAccountId || !invoice.posting.revenueAccountId || !["pending_post", "issued"].includes(invoice.status) || !Number.isSafeInteger(invoice.totalMinor) || invoice.totalMinor <= 0 || invoice.outstandingMinor !== invoice.totalMinor || invoice.requestDigest !== expectedRequest || (invoice.status === "issued") !== Boolean(invoice.ledgerJournalId)) fail("Invalid receivables invoice state");
+      if (!invoice?.id || ids.has(invoice.id) || numbers.has(invoice.number) || quotes.has(invoice.sourceQuoteId) || keys.has(invoice.idempotencyKey) || invoice.ownerId !== owner.ownerId || invoice.currency !== owner.currency || !number || number[1] !== invoice.issueDate?.slice(0, 4) || owner.counters[number[1]] < Number(number[2]) || invoice.dueDate < invoice.issueDate || !Array.isArray(invoice.lines) || !invoice.lines.length || total !== invoice.totalMinor || !invoice.posting || !invoice.posting.receivableAccountId || !invoice.posting.revenueAccountId || !["pending_post", "issued", "partially_paid", "paid", "credited", "voided_by_full_credit"].includes(invoice.status) || !Number.isSafeInteger(invoice.totalMinor) || invoice.totalMinor <= 0 || !Number.isSafeInteger(invoice.outstandingMinor) || invoice.outstandingMinor < 0 || invoice.outstandingMinor > invoice.totalMinor || invoice.requestDigest !== expectedRequest || (invoice.status !== "pending_post") !== Boolean(invoice.ledgerJournalId)) fail("Invalid receivables invoice state");
       ids.add(invoice.id); numbers.add(invoice.number); quotes.add(invoice.sourceQuoteId); keys.add(invoice.idempotencyKey);
     }
+    const financialIds = new Set(); const financialKeys = new Set(keys); const creditNumbers = new Set();
+    const settlements = [...owner.payments.map((record) => ({ record, isCredit: false })), ...owner.credits.map((record) => ({ record, isCredit: true }))];
+    for (const { record, isCredit } of settlements) {
+      date(record?.accountingDate, isCredit ? "Credit date" : "Payment date");
+      const invoice = owner.invoices.find((item) => item.id === record?.invoiceId);
+      const expectedDigest = isCredit ? digest({ invoiceId: record.invoiceId, accountingDate: record.accountingDate, amountMinor: record.amountMinor, reason: record.reason, idempotencyKey: record.idempotencyKey }) : digest({ invoiceId: record.invoiceId, accountingDate: record.accountingDate, amountMinor: record.amountMinor, method: record.method, externalReference: record.externalReference, idempotencyKey: record.idempotencyKey });
+      const creditNumber = isCredit ? record.number?.match(/^CN-(\d{4})-(\d{6})$/) : null;
+      const invalidCredit = isCredit && (!record.posting?.revenueAccountId || !creditNumber || creditNumbers.has(record.number) || creditNumber[1] !== record.accountingDate.slice(0, 4) || owner.creditCounters[creditNumber[1]] < Number(creditNumber[2]) || typeof record.reason !== "string" || !record.reason || record.reason.length > 500);
+      const invalidPayment = !isCredit && (!record.posting?.settlementAccountId || !PAYMENT_METHODS.has(record.method) || typeof record.externalReference !== "string" || record.externalReference.length > 200 || (record.method !== "cash" && !record.externalReference));
+      if (!record?.id || financialIds.has(record.id) || financialKeys.has(record.idempotencyKey) || !invoice || record.ownerId !== owner.ownerId || record.accountingDate < invoice.issueDate || !["pending_post", "posted"].includes(record.status) || !Number.isSafeInteger(record.amountMinor) || record.amountMinor <= 0 || record.requestDigest !== expectedDigest || (record.status === "posted") !== Boolean(record.ledgerJournalId) || !record.posting?.receivableAccountId || invalidCredit || invalidPayment) fail("Invalid receivables settlement state");
+      financialIds.add(record.id); financialKeys.add(record.idempotencyKey);
+      if (isCredit) creditNumbers.add(record.number);
+    }
+    for (const invoice of owner.invoices) { const copy = clone(invoice); refreshInvoice(owner, copy); if (copy.status !== invoice.status || copy.outstandingMinor !== invoice.outstandingMinor) fail("Invalid receivables invoice balance state"); }
   }
   return state;
 }
@@ -61,7 +94,11 @@ export class ReceivablesStore {
 
   async load() {
     if (!this.stateFile) return [];
-    try { this.owners = clone(validateState(JSON.parse(await readFile(this.stateFile, "utf8"))).owners); }
+    try {
+      const state = JSON.parse(await readFile(this.stateFile, "utf8"));
+      for (const owner of state?.owners ?? []) { owner.creditCounters ??= {}; owner.payments ??= []; owner.credits ??= []; }
+      this.owners = clone(validateState(state).owners);
+    }
     catch (error) { if (error.code !== "ENOENT") throw error; }
     return clone(this.owners);
   }
@@ -87,7 +124,7 @@ export class ReceivablesStore {
     const currency = this.ledger.trialBalance(ownerId).functionalCurrency; if (!currency) fail("Initialize accounting before receivables");
     return this.#commit((owners) => {
       let owner = ownerState(owners, ownerId); const now = this.clock();
-      if (!owner) { owner = { ownerId, currency, settings: null, counters: {}, invoices: [], createdAt: now, updatedAt: now }; owners.push(owner); }
+      if (!owner) { owner = { ownerId, currency, settings: null, counters: {}, creditCounters: {}, invoices: [], payments: [], credits: [], createdAt: now, updatedAt: now }; owners.push(owner); }
       if (owner.currency !== currency) fail("Receivables currency does not match the ledger");
       owner.settings = { receivableAccountId: receivable.id, revenueAccountId: revenue.id, settlementAccountId: settlement.id }; owner.updatedAt = now;
       return owner.settings;
@@ -125,10 +162,87 @@ export class ReceivablesStore {
     });
   }
 
+  async recordPayment(ownerId, invoiceId, input) {
+    assertOwner(ownerId);
+    if (!input || typeof input !== "object" || Array.isArray(input)) fail("Payment details are required");
+    const accountingDate = date(input.accountingDate, "Payment date"); const amountMinor = input.amountMinor; const method = input.method; const externalReference = optionalText(input.externalReference, "Payment reference"); const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail("Payment amount must be positive whole minor units");
+    if (!PAYMENT_METHODS.has(method) || (method !== "cash" && !externalReference)) fail("Choose a payment method and reference");
+    const requestDigest = digest({ invoiceId, accountingDate, amountMinor, method, externalReference, idempotencyKey });
+    const staged = await this.#commit((owners) => {
+      const owner = ownerState(owners, ownerId); const invoice = owner?.invoices.find((item) => item.id === invoiceId);
+      if (!invoice) fail("Invoice not found", 404); if (!invoice.ledgerJournalId) fail("Invoice posting is not complete", 409); if (accountingDate < invoice.issueDate) fail("Payment cannot be dated before the invoice");
+      const existing = owner.payments.find((item) => item.idempotencyKey === idempotencyKey);
+      if (existing) { if (existing.requestDigest !== requestDigest) fail("Idempotency key already refers to another payment", 409); return existing; }
+      if (owner.credits.some((item) => item.idempotencyKey === idempotencyKey)) fail("Idempotency key already refers to another receivable action", 409);
+      if (amountMinor > reservedOutstanding(owner, invoice)) fail("Payment exceeds the invoice outstanding amount", 409);
+      const now = this.clock(); const payment = { id: randomUUID(), ownerId, invoiceId, accountingDate, amountMinor, method, externalReference, idempotencyKey, requestDigest, posting: { settlementAccountId: owner.settings.settlementAccountId, receivableAccountId: invoice.posting.receivableAccountId }, status: "pending_post", ledgerJournalId: null, createdAt: now, updatedAt: now };
+      owner.payments.push(payment); owner.updatedAt = now; return payment;
+    });
+    return staged.status === "posted" ? staged : this.#postPayment(ownerId, staged.id);
+  }
+
+  async #postPayment(ownerId, paymentId) {
+    const owner = ownerState(this.owners, ownerId); const payment = owner?.payments.find((item) => item.id === paymentId); const invoice = owner?.invoices.find((item) => item.id === payment?.invoiceId);
+    if (!payment || !invoice) fail("Payment not found", 404); if (payment.status === "posted") return clone(payment);
+    const journal = await this.ledger.post(ownerId, { accountingDate: payment.accountingDate, description: `Payment for ${invoice.number}`, sourceReference: `payment:${payment.id}`, idempotencyKey: `receivables:payment:${payment.id}`, lines: [{ accountId: payment.posting.settlementAccountId, side: "debit", amountMinor: payment.amountMinor }, { accountId: payment.posting.receivableAccountId, side: "credit", amountMinor: payment.amountMinor }] });
+    return this.#commit((owners) => {
+      const currentOwner = ownerState(owners, ownerId); const current = currentOwner?.payments.find((item) => item.id === paymentId); const currentInvoice = currentOwner?.invoices.find((item) => item.id === current?.invoiceId);
+      if (!current || !currentInvoice) fail("Payment not found", 404); if (current.ledgerJournalId && current.ledgerJournalId !== journal.id) fail("Payment ledger receipt changed", 409);
+      current.ledgerJournalId = journal.id; current.status = "posted"; current.updatedAt = this.clock(); refreshInvoice(currentOwner, currentInvoice); currentInvoice.updatedAt = current.updatedAt; return current;
+    });
+  }
+
+  async issueCredit(ownerId, invoiceId, input) {
+    assertOwner(ownerId);
+    if (!input || typeof input !== "object" || Array.isArray(input)) fail("Credit note details are required");
+    const accountingDate = date(input.accountingDate, "Credit date"); const amountMinor = input.amountMinor; const reason = text(input.reason, "Credit reason", 500); const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail("Credit amount must be positive whole minor units");
+    const requestDigest = digest({ invoiceId, accountingDate, amountMinor, reason, idempotencyKey });
+    const staged = await this.#commit((owners) => {
+      const owner = ownerState(owners, ownerId); const invoice = owner?.invoices.find((item) => item.id === invoiceId);
+      if (!invoice) fail("Invoice not found", 404); if (!invoice.ledgerJournalId) fail("Invoice posting is not complete", 409); if (accountingDate < invoice.issueDate) fail("Credit cannot be dated before the invoice");
+      const existing = owner.credits.find((item) => item.idempotencyKey === idempotencyKey);
+      if (existing) { if (existing.requestDigest !== requestDigest) fail("Idempotency key already refers to another credit note", 409); return existing; }
+      if (owner.payments.some((item) => item.idempotencyKey === idempotencyKey)) fail("Idempotency key already refers to another receivable action", 409);
+      if (amountMinor > reservedOutstanding(owner, invoice)) fail("Credit exceeds the invoice outstanding amount", 409);
+      const year = accountingDate.slice(0, 4); const sequence = (owner.creditCounters[year] ?? 0) + 1; if (!Number.isSafeInteger(sequence) || sequence > 999999) fail("Credit note number sequence is exhausted"); owner.creditCounters[year] = sequence;
+      const now = this.clock(); const credit = { id: randomUUID(), ownerId, invoiceId, number: `CN-${year}-${String(sequence).padStart(6, "0")}`, accountingDate, amountMinor, reason, idempotencyKey, requestDigest, posting: { revenueAccountId: invoice.posting.revenueAccountId, receivableAccountId: invoice.posting.receivableAccountId }, status: "pending_post", ledgerJournalId: null, createdAt: now, updatedAt: now };
+      owner.credits.push(credit); owner.updatedAt = now; return credit;
+    });
+    return staged.status === "posted" ? staged : this.#postCredit(ownerId, staged.id);
+  }
+
+  async #postCredit(ownerId, creditId) {
+    const owner = ownerState(this.owners, ownerId); const credit = owner?.credits.find((item) => item.id === creditId); const invoice = owner?.invoices.find((item) => item.id === credit?.invoiceId);
+    if (!credit || !invoice) fail("Credit note not found", 404); if (credit.status === "posted") return clone(credit);
+    const journal = await this.ledger.post(ownerId, { accountingDate: credit.accountingDate, description: `Credit ${credit.number}: ${credit.reason}`, sourceReference: `credit:${credit.id}`, idempotencyKey: `receivables:credit:${credit.id}`, lines: [{ accountId: credit.posting.revenueAccountId, side: "debit", amountMinor: credit.amountMinor }, { accountId: credit.posting.receivableAccountId, side: "credit", amountMinor: credit.amountMinor }] });
+    return this.#commit((owners) => {
+      const currentOwner = ownerState(owners, ownerId); const current = currentOwner?.credits.find((item) => item.id === creditId); const currentInvoice = currentOwner?.invoices.find((item) => item.id === current?.invoiceId);
+      if (!current || !currentInvoice) fail("Credit note not found", 404); if (current.ledgerJournalId && current.ledgerJournalId !== journal.id) fail("Credit ledger receipt changed", 409);
+      current.ledgerJournalId = journal.id; current.status = "posted"; current.updatedAt = this.clock(); refreshInvoice(currentOwner, currentInvoice); currentInvoice.updatedAt = current.updatedAt; return current;
+    });
+  }
+
   async reconcilePending(ownerId) {
-    assertOwner(ownerId); const pending = (ownerState(this.owners, ownerId)?.invoices ?? []).filter((invoice) => invoice.status === "pending_post"); let reconciled = 0; let failed = 0;
-    for (const invoice of pending) { try { await this.#postPending(ownerId, invoice.id); reconciled++; } catch { failed++; } }
+    assertOwner(ownerId); const owner = ownerState(this.owners, ownerId); const pending = [
+      ...(owner?.invoices ?? []).filter((item) => item.status === "pending_post").map((item) => () => this.#postPending(ownerId, item.id)),
+      ...(owner?.payments ?? []).filter((item) => item.status === "pending_post").map((item) => () => this.#postPayment(ownerId, item.id)),
+      ...(owner?.credits ?? []).filter((item) => item.status === "pending_post").map((item) => () => this.#postCredit(ownerId, item.id)),
+    ]; let reconciled = 0; let failed = 0;
+    for (const post of pending) { try { await post(); reconciled++; } catch { failed++; } }
     return { reconciled, failed };
+  }
+
+  aging(ownerId, { asOf } = {}) {
+    assertOwner(ownerId); const through = date(asOf, "Aging date"); const buckets = { current: { count: 0, totalMinor: 0 }, days1To30: { count: 0, totalMinor: 0 }, days31To60: { count: 0, totalMinor: 0 }, days61To90: { count: 0, totalMinor: 0 }, days91Plus: { count: 0, totalMinor: 0 } };
+    for (const invoice of ownerState(this.owners, ownerId)?.invoices ?? []) {
+      if (!invoice.ledgerJournalId || invoice.outstandingMinor <= 0) continue;
+      const days = Math.floor((Date.parse(`${through}T00:00:00Z`) - Date.parse(`${invoice.dueDate}T00:00:00Z`)) / 86400000);
+      const key = days <= 0 ? "current" : days <= 30 ? "days1To30" : days <= 60 ? "days31To60" : days <= 90 ? "days61To90" : "days91Plus";
+      buckets[key].count++; buckets[key].totalMinor += invoice.outstandingMinor;
+    }
+    const totalOutstandingMinor = Object.values(buckets).reduce((sum, bucket) => sum + bucket.totalMinor, 0); return clone({ asOf: through, currency: ownerState(this.owners, ownerId)?.currency ?? null, buckets, totalOutstandingMinor });
   }
 
   listInvoices(ownerId, { cursor = 0, limit = 100 } = {}) {
