@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -121,7 +121,7 @@ const loadAuth = async () => {
   try {
     // These files are created by owner work, not by first-launch initialization.
     // Their presence means an absent or empty account file must not trigger setup.
-    const ownerDataPresent = ["tenants.json", "tasks.json", "customer-work.json"].some((name) => existsSync(resolve(dataRoot, name)));
+    const ownerDataPresent = ["tenants.json", "tasks.json", "customer-work.json", "ledger.json"].some((name) => existsSync(resolve(dataRoot, name)));
     if (ownerDataPresent && !existsSync(resolve(dataRoot, "auth.json"))) throw new Error("Account data is missing for an existing workspace");
     await auth.load();
     if (ownerDataPresent && !auth.hasUsers()) throw new Error("Account data is empty for an existing workspace");
@@ -156,6 +156,8 @@ await plugins.discover(); await lifecycle.load();
 const workspaceFor = async (user) => { await lifecycle.ensureDefaults(user.id); return lifecycle; };
 const tasks = new TaskStore({ stateFile: resolve(dataRoot, "tasks.json") });
 await tasks.load();
+const ledger = new LedgerStore({ stateFile: resolve(dataRoot, "ledger.json") });
+await ledger.load();
 const customerWork = new CustomerWorkStore({ stateFile: resolve(dataRoot, "customer-work.json") }); await customerWork.load();
 const visibility = new VisibilityStore({ stateFile: resolve(dataRoot, "visibility.json") }); await visibility.load();
 const gbp = new GbpAutoPost({ stateFile: resolve(dataRoot, "gbp-posts.json"), tenants, vault, oauth: gbpOAuth, audit, mayPost: (ownerId) => lifecycle.list(ownerId).some((app) => app.pluginId === "google_business" && app.state === "enabled") }); await gbp.load();
@@ -429,6 +431,49 @@ async function handleRequest(req, res) {
         await playbooks.remember(user.id, { host, goal: input.goal, stepContext: input.stepContext, element: result.element });
       }
       return json(res, result);
+    }
+
+    const accountingRoute = url.pathname.match(/^\/api\/accounting(?:\/(ledger|accounts|entries|trial-balance|periods\/lock|integrity))?(?:\/([^/]+))?(?:\/(status|reverse))?$/);
+    if (accountingRoute) {
+      const [, resource, recordId, action] = accountingRoute;
+      if (resource === "ledger" && req.method === "POST" && !recordId) {
+        const input = await body(req); const tenant = await tenants.get(user);
+        if (!tenant.profile.currency) throw new Error("Set the workspace currency before initializing accounting");
+        const result = await ledger.initialize(user.id, { functionalCurrency: tenant.profile.currency, accounts: input.accounts });
+        return json(res, auditSavedAction(audit, { action: "accounting.ledger-initialized", ownerId: user.id, currency: result.functionalCurrency }, result), 201);
+      }
+      if (resource === "accounts" && req.method === "GET" && !recordId) {
+        const includeInactive = url.searchParams.get("includeInactive");
+        if (includeInactive !== null && !["true", "false"].includes(includeInactive)) throw new Error("includeInactive must be true or false");
+        return json(res, ledger.listAccounts(user.id, { includeInactive: includeInactive === "true" }));
+      }
+      if (resource === "accounts" && req.method === "POST" && !recordId) {
+        const result = await ledger.createAccount(user.id, await body(req));
+        return json(res, auditSavedAction(audit, { action: "accounting.account-created", ownerId: user.id, accountId: result.id }, result), 201);
+      }
+      if (resource === "accounts" && recordId && action === "status" && req.method === "POST") {
+        const input = await body(req); const result = await ledger.setAccountActive(user.id, recordId, input.isActive);
+        return json(res, auditSavedAction(audit, { action: "accounting.account-status-changed", ownerId: user.id, accountId: result.id, isActive: result.isActive }, result));
+      }
+      if (resource === "entries" && req.method === "GET" && !recordId) {
+        const integer = (name, fallback) => { const value = url.searchParams.get(name); if (value === null) return fallback; if (!/^\d+$/.test(value)) throw new Error(`${name} must be a nonnegative whole number`); return Number(value); };
+        return json(res, ledger.listEntries(user.id, { accountId: url.searchParams.get("accountId") ?? undefined, from: url.searchParams.get("from") ?? undefined, to: url.searchParams.get("to") ?? undefined, cursor: integer("cursor", 0), limit: integer("limit", 100) }));
+      }
+      if (resource === "entries" && req.method === "POST" && !recordId) {
+        const result = await ledger.post(user.id, await body(req));
+        return json(res, auditSavedAction(audit, { action: "accounting.journal-posted", ownerId: user.id, journalId: result.id, sequence: result.sequence }, result), 201);
+      }
+      if (resource === "entries" && recordId && action === "reverse" && req.method === "POST") {
+        const result = await ledger.reverse(user.id, recordId, await body(req));
+        return json(res, auditSavedAction(audit, { action: "accounting.journal-reversed", ownerId: user.id, journalId: result.id, reversalOf: result.reversalOf }, result), 201);
+      }
+      if (resource === "trial-balance" && req.method === "GET" && !recordId) return json(res, ledger.trialBalance(user.id, { through: url.searchParams.get("through") ?? undefined }));
+      if (resource === "periods/lock" && req.method === "POST" && !recordId) {
+        const result = await ledger.lockPeriod(user.id, await body(req));
+        return json(res, auditSavedAction(audit, { action: "accounting.period-locked", ownerId: user.id, periodId: result.id, from: result.from, to: result.to }, result), 201);
+      }
+      if (resource === "integrity" && req.method === "GET" && !recordId) return json(res, ledger.verifyIntegrity(user.id));
+      return json(res, { error: "Unsupported accounting action" }, 405);
     }
 
     if (url.pathname === "/api/tasks" && req.method === "GET") return json(res, tasks.list(user.id, { status: url.searchParams.get("status") ?? undefined }));

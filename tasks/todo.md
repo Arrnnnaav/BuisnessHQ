@@ -26,9 +26,10 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Current module contract:
   - Acceptance: posted entries never mutate; one reversal is allowed; locked dates refuse new postings without state change.
   - Verify: focused ledger tests plus restart/tamper cases.
   - Evidence: 11 focused ledger cases and the full foundation gate pass on 2026-11-26.
-- [ ] Add authenticated, owner-scoped, paginated ledger APIs with boundary validation and audit events.
+- [x] Add authenticated, owner-scoped, paginated ledger APIs with boundary validation and audit events.
   - Acceptance: accounts, entries and trial balance are tenant-isolated; mutations have stable error/idempotency behavior.
   - Verify: focused real-server API test.
+  - Evidence: `tests/ledger-api.test.mjs` covers authentication, tenant isolation, bounded queries, account lifecycle, posting, reversal, closure, integrity and mutation audit events.
 - [ ] Include ledger state in encrypted backup/restore and owner export, then add the Accounting workspace.
   - Acceptance: representative balances survive restart and restore; the UI exposes accounts, journals, trial balance and integrity state without editing posted history.
   - Verify: desktop/API tests, dashboard build and browser acceptance.
