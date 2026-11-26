@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 PORTABLE = ROOT / "dist-desktop" / f"BusinessOS Portable {VERSION}.exe"
+TEST_TEMP = ROOT / ".tmp" / "portable-tests"
 
 
 def unused_port():
@@ -28,13 +29,17 @@ def launch(playwright, profile):
     port = unused_port()
     roaming = profile / "AppData" / "Roaming"
     local = profile / "AppData" / "Local"
+    process_temp = profile / "Temp"
     roaming.mkdir(parents=True, exist_ok=True)
     local.mkdir(parents=True, exist_ok=True)
+    process_temp.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
         "APPDATA": str(roaming),
         "LOCALAPPDATA": str(local),
         "USERPROFILE": str(profile),
+        "TEMP": str(process_temp),
+        "TMP": str(process_temp),
         "BUSINESSOS_EXPERIMENTAL_CUSTOMER_SYNC": "0",
         "BUSINESSOS_EXPERIMENTAL_TASK_SYNC": "0",
     }
@@ -90,7 +95,9 @@ def stop(process, browser, page):
 if not PORTABLE.is_file():
     raise RuntimeError("Build the portable desktop artifact with npm run build:desktop")
 
-profile = Path(tempfile.mkdtemp(prefix="businessos-portable-e2e-"))
+TEST_TEMP.mkdir(parents=True, exist_ok=True)
+profile = Path(tempfile.mkdtemp(prefix="businessos-portable-e2e-", dir=TEST_TEMP))
+process = None
 try:
     with sync_playwright() as playwright:
         process, browser, page = launch(playwright, profile)
@@ -147,4 +154,11 @@ try:
         stop(process, browser, page)
     print("portable desktop e2e passed: onboarding, task, prospect, quote, restart and sign-in persistence")
 finally:
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=15)
     shutil.rmtree(profile, ignore_errors=True)
