@@ -13,7 +13,7 @@ Evidence: [desktop feature and agent audit](../docs/DESKTOP_FEATURE_AGENT_AUDIT.
 
 ## Complete small-business operating system expansion (2026-11-26)
 
-Approved scope: [capability map](../CAPABILITY_MAP.md). Current module contract: [financial-core specification](../SPEC-financial-core.md).
+Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contract: [financial-core specification](../SPEC-financial-core.md). Next approval gate: [quote-to-cash specification](../SPEC-quote-to-cash.md).
 
 ### Financial core
 
@@ -37,7 +37,10 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Current module contract:
 
 ### Dependent modules
 
-- [ ] Build quote-to-cash: invoice numbering, partial payments, credit notes, overdue tasks, printable export and receivables dashboard.
+- [ ] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
+- [ ] Build the receivables store and ledger reconciliation: configuration, invoice numbering, one quote/one invoice, partial payments, credit notes, aging, concurrency and crash recovery.
+- [ ] Add authenticated receivables APIs, mutation audit events, encrypted recovery/export and printable invoice projection.
+- [ ] Add the owner invoice/receivables workspace, accepted-quote conversion and idempotent overdue tasks.
 - [ ] Build supplier expenses/payables, bank import/reconciliation and core financial statements.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
