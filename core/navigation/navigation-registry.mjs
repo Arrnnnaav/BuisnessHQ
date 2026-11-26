@@ -12,6 +12,7 @@ const CORE = [
   { id: "tasks", title: "Tasks", icon: "✓", route: "/tasks", badge: "tasksDue" },
   { id: "accounting", title: "Accounting", icon: "¤", route: "/accounting" },
   { id: "receivables", title: "Invoices", icon: "▤", route: "/receivables" },
+  { id: "billing", title: "Create Bill", icon: "₹", route: "/billing" },
   { id: "pointai-guide", title: "PointAI Guide", icon: "◇", route: "/pointai-guide" },
 ];
 
