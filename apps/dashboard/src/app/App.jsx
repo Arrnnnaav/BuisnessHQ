@@ -22,6 +22,7 @@ import { PublicBookingPage } from "../core/booking/PublicBookingPage.jsx";
 
 const AccountingPage = lazy(() => import("../core/accounting/AccountingPage.jsx").then((module) => ({ default: module.AccountingPage })));
 const ReceivablesPage = lazy(() => import("../core/receivables/ReceivablesPage.jsx").then((module) => ({ default: module.ReceivablesPage })));
+const IndiaBillingPage = lazy(() => import("../core/india-billing/IndiaBillingPage.jsx").then((module) => ({ default: module.IndiaBillingPage })));
 
 const NavigationContext = createContext(null);
 const RoutedShell = () => <AppShell navigation={useContext(NavigationContext)} badges={{}} company="BusinessOS" />;
@@ -44,6 +45,7 @@ function AuthenticatedApp({ navigation }) {
       <Route path="/tasks" element={<TasksPage />} />
       <Route path="/accounting" element={<Suspense fallback={<p className="notice" role="status">Loading accounting…</p>}><AccountingPage /></Suspense>} />
       <Route path="/receivables" element={<Suspense fallback={<p className="notice" role="status">Loading invoices…</p>}><ReceivablesPage /></Suspense>} />
+      <Route path="/billing" element={<Suspense fallback={<p className="notice" role="status">Loading billing…</p>}><IndiaBillingPage /></Suspense>} />
       <Route path="/apps" element={<RoutedApps />} />
       <Route path="/marketplace" element={<RoutedMarketplace />} />
       <Route path="/connections" element={<ConnectionsPage />} />

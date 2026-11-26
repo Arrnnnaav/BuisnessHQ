@@ -9,10 +9,10 @@ import { IndiaBillingStore } from "../core/accounting/india-billing-store.mjs";
 const owner = "india-billing-owner";
 const chart = [{ code: "1000", name: "Cash", type: "asset" }, { code: "1100", name: "Receivables", type: "asset" }, { code: "2101", name: "CGST payable", type: "liability" }, { code: "2102", name: "SGST payable", type: "liability" }, { code: "2103", name: "IGST payable", type: "liability" }, { code: "2104", name: "Cess payable", type: "liability" }, { code: "4000", name: "Sales", type: "revenue" }];
 
-async function fixture() {
+async function fixture({ ledgerAdapter } = {}) {
   const root = await mkdtemp(join(tmpdir(), "bos-india-billing-")); const ledger = new LedgerStore({ stateFile: join(root, "ledger.json") }); await ledger.load();
   const initialized = await ledger.initialize(owner, { functionalCurrency: "INR", accounts: chart }); const ids = Object.fromEntries(initialized.accounts.map((account) => [account.code, account.id]));
-  const store = new IndiaBillingStore({ stateFile: join(root, "india-billing.json"), ledger }); await store.load();
+  const store = new IndiaBillingStore({ stateFile: join(root, "india-billing.json"), ledger: ledgerAdapter?.(ledger) ?? ledger }); await store.load();
   await store.configure(owner, { supplier: { legalName: "Seller Pvt Ltd", address: "Mumbai", gstin: "27AAPFU0939F1ZV", stateCode: "27", phone: "", email: "" }, accounts: { settlementAccountId: ids["1000"], receivableAccountId: ids["1100"], revenueAccountId: ids["4000"], cgstAccountId: ids["2101"], sgstAccountId: ids["2102"], igstAccountId: ids["2103"], cessAccountId: ids["2104"] } });
   return { root, ledger, store, ids, stateFile: join(root, "india-billing.json") };
 }
@@ -21,6 +21,15 @@ test("saves reusable bill templates and returns detached owner-scoped copies", a
   const { root, store } = await fixture(); try {
     const template = await store.saveTemplate(owner, { name: "Consulting bill", mode: "gst_tax_invoice", notes: "Payment due in 7 days", lines: [{ description: "Consulting", hsnSac: "9983", quantity: 1, unitMinor: 10000, discountMinor: 0, gstRateBasisPoints: 1800 }] });
     assert.equal(store.listTemplates(owner).length, 1); assert.deepEqual(store.listTemplates("other"), []); template.name = "changed"; assert.equal(store.listTemplates(owner)[0].name, "Consulting bill");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("reconciles a bill after an interrupted ledger post", async () => {
+  let unavailable = true; const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), post: (...args) => unavailable ? Promise.reject(new Error("synthetic ledger outage")) : ledger.post(...args) });
+  const { root, store, ledger } = await fixture({ ledgerAdapter: adapter }); try {
+    const input = { mode: "non_gst_invoice", issueDate: "2026-11-27", placeOfSupplyStateCode: "", customer: { name: "Buyer", address: "", gstin: "", stateCode: "" }, settlement: "cash", idempotencyKey: "pending-sale", notes: "", lines: [{ description: "Service", hsnSac: "", quantity: 1, unitMinor: 5000, discountMinor: 0, gstRateBasisPoints: 0 }] };
+    await assert.rejects(() => store.issue(owner, input), /ledger outage/); assert.equal(store.listSales(owner).data[0].status, "pending_post"); unavailable = false;
+    assert.deepEqual(await store.reconcilePending(owner), { reconciled: 1, failed: 0 }); assert.equal(store.listSales(owner).data[0].status, "issued"); assert.equal(ledger.listEntries(owner).data.length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

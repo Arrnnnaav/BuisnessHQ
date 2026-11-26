@@ -393,8 +393,26 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 .receivables-reversal { display: grid; grid-template-columns: 160px minmax(220px, 1fr) auto auto; gap: 10px; align-items: end; padding-top: 16px; border-top: 1px solid var(--line); }
 .receivables-reversal h3 { grid-column: 1 / -1; }
 .receivables-reversal label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.billing-page { display: grid; gap: 20px; }
+.billing-page .page-heading { margin-bottom: 0; }
+.billing-setup, .billing-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.billing-setup label, .billing-fields label, .billing-form > label, .billing-lines label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.billing-setup .btn { align-self: end; justify-self: start; }
+.billing-template-bar, .billing-line-head { display: flex; justify-content: space-between; gap: 14px; align-items: end; }
+.billing-template-bar > div:last-child { display: flex; gap: 8px; }
+.billing-template-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.billing-form, .billing-lines { display: grid; gap: 16px; }
+.billing-lines fieldset { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(90px, 1fr)) auto; gap: 10px; align-items: end; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.billing-lines legend { color: var(--muted); font-size: 12px; font-weight: 700; padding: 0 5px; }
+.billing-form textarea { min-height: 80px; resize: vertical; }
+.billing-form > .btn { justify-self: start; }
+.billing-sales { width: 100%; border-collapse: collapse; }
+.billing-sales th, .billing-sales td { padding: 10px; border-top: 1px solid var(--line); text-align: left; }
+.billing-sales th { color: var(--muted); font-size: 11px; }
+.billing-sales td:nth-child(5), .billing-sales th:nth-child(5) { text-align: right; }
 @media (max-width: 1100px) { .receivables-summary { grid-template-columns: repeat(3, 1fr); }.receivables-summary article:nth-child(4) { border-left: 0; }.receivables-summary article:nth-child(n+4) { border-top: 1px solid var(--line); } }
 @media (max-width: 700px) { .receivables-grid, .receivables-actions, .receivables-summary, .receivables-reversal { grid-template-columns: 1fr; }.receivables-summary article { border-left: 0; border-top: 1px solid var(--line); }.receivables-summary article:first-child { border-top: 0; }.receivables-aging-actions { align-items: stretch; flex-direction: column; }.receivables-aging-date { justify-self: stretch; justify-content: space-between; }.receivables-list th:nth-child(2), .receivables-list td:nth-child(2), .receivables-list th:nth-child(4), .receivables-list td:nth-child(4), .receivables-list th:nth-child(5), .receivables-list td:nth-child(5) { display: none; } }
+@media (max-width: 700px) { .billing-setup, .billing-fields, .billing-lines fieldset { grid-template-columns: 1fr; }.billing-template-bar { align-items: stretch; flex-direction: column; }.billing-template-bar > div:last-child { flex-direction: column; }.billing-sales th:nth-child(3), .billing-sales td:nth-child(3), .billing-sales th:nth-child(4), .billing-sales td:nth-child(4) { display: none; } }
 
 /* Git-site changes (spec R7): connection, audit findings, fix editor, diffs, lifecycle */
 .visually-hidden {

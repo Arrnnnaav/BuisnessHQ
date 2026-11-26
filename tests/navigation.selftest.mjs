@@ -11,7 +11,7 @@ const navigation = new NavigationRegistry({ audit }).attach(events, manager);
 
 // Sections are fixed and plugins start empty (plan section 39).
 const empty = navigation.tree();
-assert.deepEqual(empty.core.map((item) => item.id), ["home", "company-brain", "needs-you", "ask", "business-profile", "tasks", "accounting", "receivables", "pointai-guide"]);
+assert.deepEqual(empty.core.map((item) => item.id), ["home", "company-brain", "needs-you", "ask", "business-profile", "tasks", "accounting", "receivables", "billing", "pointai-guide"]);
 assert.deepEqual(empty.platform.map((item) => item.id), ["apps", "marketplace", "connections", "test-lab", "activity", "settings"]);
 assert.equal(empty.plugins.length, 0);
 

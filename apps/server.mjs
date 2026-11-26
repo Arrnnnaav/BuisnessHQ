@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableInvoice, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, AuthService, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -160,6 +160,8 @@ const ledger = new LedgerStore({ stateFile: resolve(dataRoot, "ledger.json") });
 await ledger.load();
 const receivables = new ReceivablesStore({ stateFile: resolve(dataRoot, "receivables.json"), ledger });
 for (const owner of await receivables.load()) await receivables.reconcilePending(owner.ownerId);
+const indiaBilling = new IndiaBillingStore({ stateFile: resolve(dataRoot, "india-billing.json"), ledger });
+for (const owner of await indiaBilling.load()) await indiaBilling.reconcilePending(owner.ownerId);
 const customerWork = new CustomerWorkStore({ stateFile: resolve(dataRoot, "customer-work.json") }); await customerWork.load();
 const visibility = new VisibilityStore({ stateFile: resolve(dataRoot, "visibility.json") }); await visibility.load();
 const gbp = new GbpAutoPost({ stateFile: resolve(dataRoot, "gbp-posts.json"), tenants, vault, oauth: gbpOAuth, audit, mayPost: (ownerId) => lifecycle.list(ownerId).some((app) => app.pluginId === "google_business" && app.state === "enabled") }); await gbp.load();
@@ -435,6 +437,21 @@ async function handleRequest(req, res) {
       return json(res, result);
     }
 
+    if (url.pathname === "/api/india-billing/settings") {
+      if (req.method === "GET") return json(res, indiaBilling.settings(user.id));
+      if (req.method === "PUT") { const result = await indiaBilling.configure(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.configured", ownerId: user.id }, result)); }
+      return json(res, { error: "Unsupported India billing settings action" }, 405);
+    }
+    if (url.pathname === "/api/india-billing/templates") {
+      if (req.method === "GET") return json(res, indiaBilling.listTemplates(user.id));
+      if (req.method === "POST") { const result = await indiaBilling.saveTemplate(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.template-saved", ownerId: user.id, templateId: result.id }, result), 201); }
+      return json(res, { error: "Unsupported bill template action" }, 405);
+    }
+    if (url.pathname === "/api/india-billing/sales" && req.method === "GET") return json(res, indiaBilling.listSales(user.id));
+    if (url.pathname === "/api/india-billing/sales" && req.method === "POST") { const result = await indiaBilling.issue(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.sale-issued", ownerId: user.id, saleId: result.id, journalId: result.ledgerJournalId }, result), 201); }
+    const indiaSaleRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)(?:\/(print))?$/);
+    if (indiaSaleRoute && req.method === "GET") { const sale = indiaBilling.getSale(user.id, decodeURIComponent(indiaSaleRoute[1])); if (!sale) return json(res, { error: "Sale not found" }, 404); if (!indiaSaleRoute[2]) return json(res, sale); const output = printableIndiaBill(sale); audit.record({ action: "india-billing.sale-printed", ownerId: user.id, saleId: sale.id }); res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${sale.number.replace("/", "-")}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return; }
+
     if (url.pathname === "/api/receivables/settings") {
       if (req.method === "GET") return json(res, receivables.settings(user.id));
       if (req.method === "PUT") {
@@ -537,7 +554,7 @@ async function handleRequest(req, res) {
       const tenant = await tenants.get(user); const brain = await brains.get(user.id);
       audit.record({ action: "workspace.export-generated", ownerId: user.id });
       return json(res, { formatVersion: 1, exportedAt: new Date().toISOString(), owner: { id: user.id, name: user.name, email: user.email },
-        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
+        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
         excluded: ["API keys and OAuth tokens", "passwords and active sessions", "website repository files and uploaded artifacts", "derived semantic embeddings", "operator data and detailed audit fields"] });
     }
     if (url.pathname === "/api/tasks" && req.method === "POST") { const input = await body(req); const task = await tasks.create(user.id, input); return json(res, auditSavedAction(audit, { action: "task.created", ownerId: user.id, taskId: task.id }, task), 201); }
