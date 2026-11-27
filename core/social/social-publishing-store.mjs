@@ -367,6 +367,11 @@ export class SocialPublishingStore {
       reason: bounded(reason, "Unknown outcome reason", 1000),
     });
   }
+  async markFailed(ownerId, jobId, claimToken, reason) {
+    return this.#finish(ownerId, jobId, claimToken, "failed", {
+      reason: bounded(reason, "Provider failure reason", 1000),
+    });
+  }
   async #finish(ownerId, jobId, claimToken, status, detail) {
     return this.#commit((owners) => {
       const record = ownerOf(owners, ownerId)?.records.find((item) =>

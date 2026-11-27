@@ -4,13 +4,13 @@ export class MetaOAuth {
   constructor({ stateStore = new Map(), fetchImpl = fetch } = {}) {
     this.stateStore = stateStore;
     this.fetch = fetchImpl;
-    this.authBase = "https://www.facebook.com/v21.0/dialog/oauth";
-    this.tokenUrl = "https://graph.facebook.com/v21.0/oauth/access_token";
-    this.longLivedUrl = "https://graph.facebook.com/v21.0/oauth/access_token";
+    this.authBase = "https://www.facebook.com/v27.0/dialog/oauth";
+    this.tokenUrl = "https://graph.facebook.com/v27.0/oauth/access_token";
+    this.longLivedUrl = "https://graph.facebook.com/v27.0/oauth/access_token";
     this.debugUrl = "https://graph.facebook.com/debug_token";
   }
 
-  begin({ ownerId, clientId, clientSecret, redirectUri, scope = "ads_read,pages_show_list,leads_retrieval" }) {
+  begin({ ownerId, clientId, clientSecret, redirectUri, scope = "ads_read,pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,leads_retrieval" }) {
     const state = randomUUID();
     const verifier = randomUUID();
     const codeChallenge = verifier; // PKCE S256 would need crypto.subtle, keep simple for now
@@ -61,11 +61,11 @@ export class MetaOAuth {
     if (!longResponse.ok) throw new Error(`Meta token exchange failed: ${longTokens.error_description ?? longTokens.error}`);
 
     // Get ad accounts the user can access
-    const accountsResponse = await this.fetch("https://graph.facebook.com/v21.0/me/adaccounts", { headers: { authorization: `Bearer ${longTokens.access_token}` }, signal: AbortSignal.timeout(30000) });
+    const accountsResponse = await this.fetch("https://graph.facebook.com/v27.0/me/adaccounts", { headers: { authorization: `Bearer ${longTokens.access_token}` }, signal: AbortSignal.timeout(30000) });
     const accountsData = await accountsResponse.json();
 
     // Get pages
-    const pagesResponse = await this.fetch("https://graph.facebook.com/v21.0/me/accounts", { headers: { authorization: `Bearer ${longTokens.access_token}` }, signal: AbortSignal.timeout(30000) });
+    const pagesResponse = await this.fetch("https://graph.facebook.com/v27.0/me/accounts", { headers: { authorization: `Bearer ${longTokens.access_token}` }, signal: AbortSignal.timeout(30000) });
     const pagesData = await pagesResponse.json();
 
     return {

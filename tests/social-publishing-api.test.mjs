@@ -56,6 +56,20 @@ test("social publishing API isolates and freezes approved scheduled revisions", 
       second = await register("social-two@example.test");
     const token = first.data.session.token,
       other = second.data.session.token;
+    const linkedIn = await call("/api/social-publishing/connections/linkedin", {
+      method: "PUT",
+      token,
+      input: { organizationId: "123456", accessToken: "secret-linkedin-token" },
+    });
+    assert.equal(linkedIn.status, 200);
+    const connections = await call("/api/social-publishing/connections", {
+      token,
+    });
+    assert.equal(connections.data.linkedIn, true);
+    assert.doesNotMatch(
+      JSON.stringify(connections.data),
+      /secret-linkedin-token/,
+    );
     const input = {
       title: "Verified update",
       goal: "awareness",

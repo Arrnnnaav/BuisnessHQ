@@ -14,7 +14,7 @@ const blank = () => ({
   evidence: "",
   keywords: "",
   text: "",
-  destinationId: "",
+  destinationIds: { google_business: "", facebook: "", linkedin: "" },
   networks: { google_business: false, facebook: false, linkedin: false },
   publishAt: future(),
 });
@@ -32,10 +32,26 @@ export function SocialPublishingPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [scheduleTimes, setScheduleTimes] = useState({});
+  const [connections, setConnections] = useState(null);
+  const [linkedIn, setLinkedIn] = useState({
+    organizationId: "",
+    accessToken: "",
+  });
+  const [meta, setMeta] = useState({ clientId: "", clientSecret: "" });
   const load = useCallback(async () => {
     setError("");
     try {
-      setData(await api.socialPublishing());
+      const [calendar, nextConnections] = await Promise.all([
+        api.socialPublishing(),
+        api.socialPublishingConnections(),
+      ]);
+      setData(calendar);
+      setConnections(nextConnections);
+      setLinkedIn((current) => ({
+        ...current,
+        organizationId:
+          current.organizationId || nextConnections.linkedInOrganizationId,
+      }));
     } catch (cause) {
       setError(cause.message);
     }
@@ -66,7 +82,7 @@ export function SocialPublishingPage() {
       .filter(([, enabled]) => enabled)
       .map(([network]) => ({
         network,
-        destinationId: draft.destinationId,
+        destinationId: draft.destinationIds[network],
         text: draft.text,
         ctaUrl: "",
         postType: "standard",
@@ -174,6 +190,117 @@ export function SocialPublishingPage() {
             Save controls
           </button>
         </form>
+        <button
+          className="btn"
+          disabled={Boolean(busy)}
+          onClick={() =>
+            run(
+              "run",
+              api.runSocialPublishing,
+              "Due social jobs checked. Review each destination status below.",
+            )
+          }
+        >
+          Run due-job check now
+        </button>
+      </section>
+      <section className="accounting-panel">
+        <h2>Publishing connections</h2>
+        <p className="muted">
+          Google Business:{" "}
+          {connections?.googleBusiness ? "connected" : "not connected"} · Meta:{" "}
+          {connections?.meta ? "connected" : "not connected"} · LinkedIn:{" "}
+          {connections?.linkedIn ? "connected" : "not connected"}. Provider
+          permissions and Page roles are still checked when each exact job runs.
+        </p>
+        <form
+          className="billing-setup"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(
+              "linkedin",
+              () => api.connectLinkedInPublishing(linkedIn),
+              "LinkedIn publishing connection saved.",
+            );
+          }}
+        >
+          <label>
+            LinkedIn organization ID
+            <input
+              required
+              value={linkedIn.organizationId}
+              onChange={(event) =>
+                setLinkedIn({ ...linkedIn, organizationId: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            LinkedIn access token
+            <input
+              type="password"
+              autoComplete="off"
+              required={!connections?.linkedIn}
+              value={linkedIn.accessToken}
+              placeholder={
+                connections?.linkedIn
+                  ? "Paste a replacement token"
+                  : "Paste approved API token"
+              }
+              onChange={(event) =>
+                setLinkedIn({ ...linkedIn, accessToken: event.target.value })
+              }
+            />
+          </label>
+          <button className="btn" disabled={Boolean(busy)}>
+            Save LinkedIn connection
+          </button>
+        </form>
+        {!connections?.meta ? (
+          <form
+            className="billing-setup"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setBusy("meta");
+              setError("");
+              try {
+                const result = await api.startMetaOAuth({
+                  ...meta,
+                  redirectUri: `${window.location.origin}/api/meta/oauth/callback`,
+                });
+                window.location.assign(result.authUrl);
+              } catch (cause) {
+                setError(cause.message);
+                setBusy("");
+              }
+            }}
+          >
+            <label>
+              Meta app ID
+              <input
+                required
+                value={meta.clientId}
+                onChange={(event) =>
+                  setMeta({ ...meta, clientId: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Meta app secret
+              <input
+                type="password"
+                autoComplete="off"
+                required
+                value={meta.clientSecret}
+                onChange={(event) =>
+                  setMeta({ ...meta, clientSecret: event.target.value })
+                }
+              />
+            </label>
+            <button className="btn" disabled={Boolean(busy)}>
+              Connect Facebook and Instagram
+            </button>
+          </form>
+        ) : null}
       </section>
       <form className="accounting-panel billing-form" onSubmit={create}>
         <h2>Create text post draft</h2>
@@ -205,18 +332,6 @@ export function SocialPublishingPage() {
             />
           </label>
           <label>
-            Destination ID
-            <input
-              required
-              maxLength="300"
-              value={draft.destinationId}
-              placeholder="Connected Page or location ID"
-              onChange={(event) =>
-                setDraft({ ...draft, destinationId: event.target.value })
-              }
-            />
-          </label>
-          <label>
             Publish after approval
             <input
               type="datetime-local"
@@ -231,22 +346,48 @@ export function SocialPublishingPage() {
         <fieldset>
           <legend>Destinations</legend>
           {Object.entries(draft.networks).map(([network, enabled]) => (
-            <label key={network}>
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    networks: {
-                      ...draft.networks,
-                      [network]: event.target.checked,
-                    },
-                  })
-                }
-              />{" "}
-              {labels[network]}
-            </label>
+            <div key={network}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      networks: {
+                        ...draft.networks,
+                        [network]: event.target.checked,
+                      },
+                    })
+                  }
+                />{" "}
+                {labels[network]}
+              </label>
+              {enabled ? (
+                <label>
+                  {labels[network]} destination ID
+                  <input
+                    required
+                    maxLength="300"
+                    value={draft.destinationIds[network]}
+                    placeholder={
+                      network === "google_business"
+                        ? "accounts/.../locations/..."
+                        : "Numeric Page or organization ID"
+                    }
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        destinationIds: {
+                          ...draft.destinationIds,
+                          [network]: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              ) : null}
+            </div>
           ))}
         </fieldset>
         <label>

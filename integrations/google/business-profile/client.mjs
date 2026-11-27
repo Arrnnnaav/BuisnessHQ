@@ -44,6 +44,15 @@ export class BusinessProfileClient {
     if (website) { const url = new URL(website); if (url.protocol !== "https:") throw new Error("Post website link must use HTTPS"); post.callToAction = { actionType: "LEARN_MORE", url: url.href }; }
     return this.#request(`https://mybusiness.googleapis.com/v4/${parent}/localPosts`, { method: "POST", body: JSON.stringify(post) });
   }
+  async createApprovedPost(parent, { text, ctaUrl = "", mediaUrl = "", scheduledTime = "" } = {}) {
+    if (!locationName(parent)) throw new Error("Choose a valid Google Business location");
+    if (typeof text !== "string" || !text.trim() || text.trim().length > 1500) throw new Error("Google Business post needs 1 to 1,500 characters");
+    const post = { topicType: "STANDARD", summary: text.trim() };
+    if (ctaUrl) { const url = new URL(ctaUrl); if (url.protocol !== "https:") throw new Error("Post link must use HTTPS"); post.callToAction = { actionType: "LEARN_MORE", url: url.href }; }
+    if (mediaUrl) { const url = new URL(mediaUrl); if (url.protocol !== "https:") throw new Error("Google Business media must use a public HTTPS URL"); post.media = [{ mediaFormat: "PHOTO", sourceUrl: url.href }]; }
+    if (scheduledTime) { if (!Number.isFinite(Date.parse(scheduledTime))) throw new Error("Google Business schedule is invalid"); post.scheduledTime = new Date(scheduledTime).toISOString(); }
+    return this.#request(`https://mybusiness.googleapis.com/v4/${parent}/localPosts`, { method: "POST", body: JSON.stringify(post) });
+  }
   async listReviews(parent) {
     if (!locationName(parent)) throw new Error("Choose a valid Google Business location");
     const reviews = []; let token = "";

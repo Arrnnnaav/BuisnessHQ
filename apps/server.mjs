@@ -32,6 +32,8 @@ import { GbpAutoPost } from "../core/gbp/auto-post.mjs";
 import { rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
 import { getReceivedEmail, receivedEmailMatchesAddress, sendCustomerReply, sendIntakeAcknowledgment } from "../integrations/email/resend-client.mjs";
 import { listWhatsAppTemplates, sendWhatsAppReply, sendWhatsAppTemplate } from "../integrations/whatsapp/cloud-client.mjs";
+import { LinkedInSocialClient, MetaSocialClient } from "../integrations/social/provider-clients.mjs";
+import { BusinessProfileClient } from "../integrations/google/business-profile/client.mjs";
 import { searchWithAudit, singleSearchGate } from "../integrations/agent-reach/search.mjs";
 import { parseCsvRows } from "../integrations/harvey/import.mjs";
 import { auditSavedAction } from "../core/runtime/saved-action-audit.mjs";
@@ -166,6 +168,24 @@ const whatsAppAutomation = new WhatsAppAutomationStore({ stateFile: resolve(data
 await whatsAppAutomation.load();
 const socialPublishing = new SocialPublishingStore({ stateFile: resolve(dataRoot, "social-publishing.json") });
 await socialPublishing.load();
+const socialGoogleClient = async (ownerId) => { let config = JSON.parse(vault.get(ownerId, "google_business") ?? "null"); if (!config?.refreshToken) throw new Error("Connect Google Business Profile before publishing"); if (config.expiresAt < Date.now() + 60_000) { config = await gbpOAuth.refresh(config); await vault.set(ownerId, "google_business", JSON.stringify(config)); } return new BusinessProfileClient({ accessToken: config.accessToken }); };
+const socialMetaClient = async (ownerId) => { let config = JSON.parse(vault.get(ownerId, "meta") ?? "null"); if (!config?.accessToken) throw new Error("Connect Meta before publishing"); if (config.expiresAt < Date.now() + 60_000) { config = await metaOAuth.refresh(config); await vault.set(ownerId, "meta", JSON.stringify(config)); } return new MetaSocialClient({ accessToken: config.accessToken }); };
+const runSocialPublishingFor = async (user) => {
+  if ((await tenants.get(user)).profile.externalWritesEnabled !== true) return { submitted: 0, skipped: "external_writes_disabled" };
+  const claims = await socialPublishing.claimDue(user.id, { now: new Date().toISOString() }); const results = [];
+  for (const claim of claims) {
+    try {
+      if (claim.media.kind !== "none") throw Object.assign(new Error("Image publishing requires the immutable hosted media companion"), { code: "social.media_companion_required" });
+      let providerPostId;
+      if (claim.destination.network === "google_business") providerPostId = (await (await socialGoogleClient(user.id)).createApprovedPost(claim.destination.destinationId, { text: claim.destination.text, ctaUrl: claim.destination.ctaUrl })).name;
+      else if (claim.destination.network === "facebook") { const client = await socialMetaClient(user.id); const page = (await client.pages()).find((item) => item.id === claim.destination.destinationId); if (!page) throw new Error("Connected Meta account cannot publish to this Facebook Page"); providerPostId = await client.publishFacebook({ pageId: page.id, pageAccessToken: page.pageAccessToken, text: claim.destination.text }); }
+      else if (claim.destination.network === "linkedin") { const config = JSON.parse(vault.get(user.id, "linkedin_social") ?? "null"); if (!config?.accessToken || config.organizationId !== claim.destination.destinationId) throw new Error("Connect the approved LinkedIn organization before publishing"); providerPostId = await new LinkedInSocialClient({ accessToken: config.accessToken }).publishText({ organizationId: config.organizationId, text: claim.destination.text }); }
+      else throw new Error("Instagram image publishing requires the immutable hosted media companion");
+      results.push(await socialPublishing.markSubmitted(user.id, claim.jobId, claim.claimToken, providerPostId));
+    } catch (error) { results.push(error.code === "social.provider_rejected" ? await socialPublishing.markFailed(user.id, claim.jobId, claim.claimToken, error.message) : await socialPublishing.markAttemptUnknown(user.id, claim.jobId, claim.claimToken, error.message)); }
+  }
+  return { submitted: results.filter((item) => item.status === "submitted").length, results };
+};
 const runWhatsAppAutomationFor = async (user) => {
   const tenant = await tenants.get(user); const config = JSON.parse(vault.get(user.id, "crm_whatsapp") ?? "null");
   if (tenant.profile.externalWritesEnabled !== true) return { submitted: 0, skipped: "external_writes_disabled" };
@@ -454,6 +474,9 @@ async function handleRequest(req, res) {
     }
 
     if (url.pathname === "/api/social-publishing" && req.method === "GET") return json(res, socialPublishing.exportData(user.id));
+    if (url.pathname === "/api/social-publishing/connections" && req.method === "GET") { const linkedIn = JSON.parse(vault.get(user.id, "linkedin_social") ?? "null"); return json(res, { googleBusiness: Boolean(vault.get(user.id, "google_business")), meta: Boolean(vault.get(user.id, "meta")), linkedIn: Boolean(linkedIn), linkedInOrganizationId: linkedIn?.organizationId ?? "", mediaCompanion: false }); }
+    if (url.pathname === "/api/social-publishing/connections/linkedin" && req.method === "PUT") { const input = await body(req); const accessToken = String(input.accessToken ?? "").trim(), organizationId = String(input.organizationId ?? "").trim(); if (!accessToken || accessToken.length > 4096 || !/^\d+$/.test(organizationId)) throw new Error("Enter a LinkedIn organization ID and access token"); await vault.set(user.id, "linkedin_social", JSON.stringify({ accessToken, organizationId })); return json(res, auditSavedAction(audit, { action: "social-publishing.linkedin-connected", ownerId: user.id, organizationId }, { connected: true, organizationId })); }
+    if (url.pathname === "/api/social-publishing/connections/linkedin" && req.method === "DELETE") { await vault.remove(user.id, "linkedin_social"); return json(res, auditSavedAction(audit, { action: "social-publishing.linkedin-disconnected", ownerId: user.id }, { connected: false, organizationId: "" })); }
     if (url.pathname === "/api/social-publishing/settings" && req.method === "PUT") { const result = await socialPublishing.configure(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "social-publishing.configured", ownerId: user.id, enabled: result.enabled }, result)); }
     if (url.pathname === "/api/social-publishing/drafts" && req.method === "POST") { const result = await socialPublishing.createDraft(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "social-publishing.draft-created", ownerId: user.id, recordId: result.id, contentHash: result.contentHash }, result), 201); }
     const socialRoute = url.pathname.match(/^\/api\/social-publishing\/([^/]+)(?:\/(approve|schedule))?$/);
@@ -461,6 +484,7 @@ async function handleRequest(req, res) {
     if (socialRoute && req.method === "DELETE" && !socialRoute[2]) { const result = await socialPublishing.deleteDraft(user.id, decodeURIComponent(socialRoute[1])); return json(res, auditSavedAction(audit, { action: "social-publishing.draft-deleted", ownerId: user.id, recordId: result.id }, result)); }
     if (socialRoute?.[2] === "approve" && req.method === "POST") { const input = await body(req); const result = await socialPublishing.approve(user.id, decodeURIComponent(socialRoute[1]), { ...input, approver: user.id }); return json(res, auditSavedAction(audit, { action: "social-publishing.approved", ownerId: user.id, recordId: result.id, contentHash: result.approvedContentHash }, result)); }
     if (socialRoute?.[2] === "schedule" && req.method === "POST") { const result = await socialPublishing.schedule(user.id, decodeURIComponent(socialRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "social-publishing.scheduled", ownerId: user.id, recordId: result.id, publishAt: result.publishAt }, result)); }
+    if (url.pathname === "/api/social-publishing/run" && req.method === "POST") { const result = await runSocialPublishingFor(user); return json(res, auditSavedAction(audit, { action: "social-publishing.run", ownerId: user.id, submitted: result.submitted, skipped: result.skipped ?? null }, result)); }
 
     if (url.pathname === "/api/whatsapp-automation" && req.method === "GET") {
       const config = JSON.parse(vault.get(user.id, "crm_whatsapp") ?? "null");
@@ -863,7 +887,7 @@ async function handleRequest(req, res) {
     }
     if (url.pathname === "/api/search-console/config" && req.method === "POST") { const input = await body(req); if (!String(input.siteUrl ?? "").startsWith("http")) throw new Error("A Search Console property URL is required"); await vault.set(user.id, "search_console", JSON.stringify({ siteUrl: input.siteUrl, accessToken: input.accessToken })); audit.record({ action: "search-console.connected", ownerId: user.id, siteUrl: input.siteUrl }); return json(res, { configured: true }, 201); }
     if (url.pathname === "/api/search-console/oauth/start" && req.method === "POST") { const input = await body(req); const authUrl = searchConsoleOAuth.begin({ ownerId: user.id, clientId: input.clientId, clientSecret: input.clientSecret, siteUrl: input.siteUrl, redirectUri: input.redirectUri }); audit.record({ action: "search-console.oauth-started", ownerId: user.id, siteUrl: input.siteUrl }); return json(res, { authUrl }); }
-    if (url.pathname === "/api/meta/oauth/start" && req.method === "POST") { const input = await body(req); const authUrl = metaOAuth.begin({ ownerId: user.id, clientId: input.clientId, clientSecret: input.clientSecret, redirectUri: input.redirectUri }); audit.record({ action: "meta.oauth-started", ownerId: user.id }); return json(res, { authUrl }); }
+    if (url.pathname === "/api/meta/oauth/start" && req.method === "POST") { const input = await body(req); const origin = process.env.BUSINESSOS_PUBLIC_ORIGIN || `http://${req.headers.host}`; const redirectUri = new URL("/api/meta/oauth/callback", origin).href; if (!/^\d{5,30}$/.test(String(input.clientId ?? "")) || typeof input.clientSecret !== "string" || !input.clientSecret.trim() || input.clientSecret.length > 4096 || input.redirectUri !== redirectUri) throw new Error("Enter a valid Meta app and use this workspace callback URL"); const authUrl = metaOAuth.begin({ ownerId: user.id, clientId: input.clientId, clientSecret: input.clientSecret, redirectUri }); audit.record({ action: "meta.oauth-started", ownerId: user.id }); return json(res, { authUrl }); }
     if (url.pathname === "/api/openai-ads/oauth/start" && req.method === "POST") return json(res, { error: "OpenAI Ads uses an account-scoped Advertiser API key, not this OAuth flow" }, 410);
     if (url.pathname === "/api/openai-ads/connection" && req.method === "GET") { const config = JSON.parse(vault.get(user.id, "openai_ads") ?? "null"); return json(res, { configured: Boolean(config?.accessToken), account: config?.account ?? null }); }
     if (url.pathname === "/api/openai-ads/connection" && req.method === "POST") { const input = await body(req); if (typeof input.apiKey !== "string" || !input.apiKey.trim() || input.apiKey.length > 4096) return json(res, { error: "A valid Advertiser API key is required" }, 400); const account = await new OpenAIAdsClient({ accessToken: input.apiKey }).getAdAccount(); if (!account?.id) return json(res, { error: "OpenAI Ads did not return an ad account" }, 502); await vault.set(user.id, "openai_ads", JSON.stringify({ accessToken: input.apiKey, account: { id: account.id, name: account.account_name ?? account.name ?? account.id, currency: account.currency_code, timezone: account.timezone, status: account.status, review: account.review?.status } })); audit.record({ action: "openai_ads.key-connected", ownerId: user.id, accountId: account.id }); return json(res, { configured: true, account: { id: account.id, name: account.account_name ?? account.name ?? account.id, currency: account.currency_code, timezone: account.timezone, status: account.status, review: account.review?.status } }, 201); }
@@ -1304,11 +1328,20 @@ const whatsAppTimer = setInterval(() => {
   }
 }, 60_000);
 whatsAppTimer.unref();
+const socialPublishingTimer = setInterval(() => {
+  if (shuttingDown) return;
+  for (const user of auth.users.values()) {
+    const work = runSocialPublishingFor(user).catch((error) => audit.record({ action: "social-publishing.tick-failed", ownerId: user.id, reason: error.message }));
+    backgroundJobs.add(work); work.then(() => backgroundJobs.delete(work), () => backgroundJobs.delete(work));
+  }
+}, 60_000);
+socialPublishingTimer.unref();
 process.on("message", (message) => {
   if (message?.type !== "businessos.shutdown" || shuttingDown) return;
   shuttingDown = true;
   clearInterval(backgroundTimer);
   clearInterval(whatsAppTimer);
+  clearInterval(socialPublishingTimer);
   server.close(async () => {
     // Socket closure alone does not mean a handler or background job finished writing.
     while (activeHandlers.size || backgroundJobs.size) await Promise.allSettled([...activeHandlers, ...backgroundJobs]);
