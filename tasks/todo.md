@@ -58,9 +58,9 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 - [x] Add the owner invoice/receivables workspace, accepted-quote conversion and idempotent overdue tasks.
   - Evidence: lazy-loaded responsive workspace, production dashboard build, deterministic monthly overdue task keys and concurrent task-store replay coverage pass on 2026-11-27.
 - [ ] Build supplier expenses/payables, bank import/reconciliation and core financial statements.
-  - [ ] Payables store: suppliers, immutable bills, payments, reversals, aging and restart reconciliation (`SPEC-expenses-payables.md`).
-  - [ ] Payables authenticated API, audit/export and overdue tasks.
-  - [ ] Payables desktop UI plus focused, foundation, lint, build and desktop gates.
+  - [x] Payables store: suppliers, immutable bills, payments, reversals, aging and restart reconciliation (`SPEC-expenses-payables.md`).
+  - [x] Payables authenticated API, audit/export and overdue tasks.
+  - [x] Payables desktop UI plus focused, foundation, lint, build and desktop gates.
   - [ ] Bank statement import/reconciliation and core financial statements remain separate modules.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
