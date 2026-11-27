@@ -38,6 +38,7 @@ export { PluginLifecycle, DEFAULT_APPS } from "../plugins/plugin-lifecycle.mjs";
 export { TaskStore } from "../tasks/task-store.mjs";
 export { LedgerStore } from "../accounting/ledger-store.mjs";
 export { ReceivablesStore } from "../accounting/receivables-store.mjs";
+export { PayablesStore } from "../accounting/payables-store.mjs";
 export { printableInvoice } from "../accounting/printable-invoice.mjs";
 export { calculateIndiaBill, validateGstin } from "../accounting/india-bill-calculator.mjs";
 export { IndiaBillingStore } from "../accounting/india-billing-store.mjs";
