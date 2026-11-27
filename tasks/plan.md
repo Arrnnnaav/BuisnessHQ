@@ -33,6 +33,17 @@ Contract: `SPEC-expenses-payables.md`. This slice follows the approved dependenc
 
 Risks: duplicate supplier references and concurrent payments are rejected through owner-scoped uniqueness, request digests and serialized state commits; a staged record survives ledger interruption and is reconciled on startup; tax filing and external money movement remain explicitly out of scope.
 
+### Financial reports slice (2026-11-27)
+
+Contract: `SPEC-financial-reports.md`. Build read-only deterministic reports on the verified ledger before bank reconciliation or POS adds more posting sources.
+
+1. Test and implement pure general-ledger, P&L and balance-sheet derivation plus formula-safe CSV.
+2. Add authenticated owner-isolated report/export routes and real-server acceptance.
+3. Add the Financial Reports dashboard route, filters and drill-down.
+4. Run focused, foundation, full, lint, production-build and desktop gates; rebuild the portable artifact from a clean checkpoint.
+
+Cash flow, comparisons, budgets and statutory reports remain later reviewed slices. Reports must expose any imbalance rather than compensating for it silently.
+
 ## Feature-by-feature queue (2026-10-18)
 
 The ordered inventory and research log live in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`. For each feature: verify the current code, inspect current company/product and repository evidence with REA, implement one vertical slice, run focused and E2E checks, record remaining gaps. Do not claim competitor parity from a marketing page or local tests as live-provider acceptance.

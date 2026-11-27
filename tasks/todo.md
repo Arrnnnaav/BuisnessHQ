@@ -62,6 +62,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
   - [x] Payables authenticated API, audit/export and overdue tasks.
   - [x] Payables desktop UI plus focused, foundation, lint, build and desktop gates.
   - [ ] Bank statement import/reconciliation and core financial statements remain separate modules.
+  - [ ] Financial reports: general ledger, profit and loss, balance sheet and CSV export (`SPEC-financial-reports.md`).
+  - [ ] Cash flow, comparative periods and budgets remain follow-on report slices.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
 - [ ] Build contracts/client portal, communications/calendar and reputation workflows through an optional hosted companion.
