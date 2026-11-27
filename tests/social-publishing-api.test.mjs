@@ -56,6 +56,24 @@ test("social publishing API isolates and freezes approved scheduled revisions", 
       second = await register("social-two@example.test");
     const token = first.data.session.token,
       other = second.data.session.token;
+    const pixel =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const media = await call("/api/social-publishing/media", {
+      method: "POST",
+      token,
+      input: {
+        dataBase64: pixel,
+        mimeType: "image/png",
+        altText: "One pixel sample",
+      },
+    });
+    assert.equal(media.status, 201);
+    assert.equal(media.data.publicUrl, null);
+    assert.equal(
+      (await call("/api/social-publishing/media", { token: other })).data
+        .length,
+      0,
+    );
     const linkedIn = await call("/api/social-publishing/connections/linkedin", {
       method: "PUT",
       token,

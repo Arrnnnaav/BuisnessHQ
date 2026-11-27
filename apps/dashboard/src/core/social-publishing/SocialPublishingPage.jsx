@@ -14,8 +14,19 @@ const blank = () => ({
   evidence: "",
   keywords: "",
   text: "",
-  destinationIds: { google_business: "", facebook: "", linkedin: "" },
-  networks: { google_business: false, facebook: false, linkedin: false },
+  destinationIds: {
+    google_business: "",
+    facebook: "",
+    instagram: "",
+    linkedin: "",
+  },
+  networks: {
+    google_business: false,
+    facebook: false,
+    instagram: false,
+    linkedin: false,
+  },
+  mediaAssetId: "",
   publishAt: future(),
 });
 const labels = {
@@ -38,15 +49,19 @@ export function SocialPublishingPage() {
     accessToken: "",
   });
   const [meta, setMeta] = useState({ clientId: "", clientSecret: "" });
+  const [mediaAssets, setMediaAssets] = useState([]);
+  const [mediaUpload, setMediaUpload] = useState({ file: null, altText: "" });
   const load = useCallback(async () => {
     setError("");
     try {
-      const [calendar, nextConnections] = await Promise.all([
+      const [calendar, nextConnections, assets] = await Promise.all([
         api.socialPublishing(),
         api.socialPublishingConnections(),
+        api.socialMedia(),
       ]);
       setData(calendar);
       setConnections(nextConnections);
+      setMediaAssets(assets);
       setLinkedIn((current) => ({
         ...current,
         organizationId:
@@ -87,6 +102,9 @@ export function SocialPublishingPage() {
         ctaUrl: "",
         postType: "standard",
       }));
+    const selectedMedia = mediaAssets.find(
+      (item) => item.id === draft.mediaAssetId,
+    );
     const input = {
       title: draft.title,
       goal: draft.goal,
@@ -99,7 +117,18 @@ export function SocialPublishingPage() {
         .filter(Boolean)
         .map((term) => ({ term, source: "owner research", evidenceId })),
       imageBrief: "",
-      media: { kind: "none" },
+      media: selectedMedia
+        ? {
+            kind: "uploaded",
+            assetId: selectedMedia.id,
+            sha256: selectedMedia.sha256,
+            mimeType: selectedMedia.mimeType,
+            altText: selectedMedia.altText,
+            ...(selectedMedia.publicUrl
+              ? { publicUrl: selectedMedia.publicUrl }
+              : {}),
+          }
+        : { kind: "none" },
       destinations,
     };
     const result = await run(
@@ -108,6 +137,30 @@ export function SocialPublishingPage() {
       "Draft saved. Review its exact text and hash before approval.",
     );
     if (result) setDraft(blank());
+  };
+  const uploadMedia = async (event) => {
+    event.preventDefault();
+    if (!mediaUpload.file) return;
+    const dataBase64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1]);
+      reader.onerror = () => reject(new Error("Image could not be read"));
+      reader.readAsDataURL(mediaUpload.file);
+    });
+    const result = await run(
+      "media",
+      () =>
+        api.uploadSocialMedia({
+          dataBase64,
+          mimeType: mediaUpload.file.type,
+          altText: mediaUpload.altText,
+        }),
+      "Image hashed and saved for exact approval.",
+    );
+    if (result) {
+      setDraft((current) => ({ ...current, mediaAssetId: result.id }));
+      setMediaUpload({ file: null, altText: "" });
+    }
   };
   if (!data)
     return (
@@ -305,9 +358,70 @@ export function SocialPublishingPage() {
       <form className="accounting-panel billing-form" onSubmit={create}>
         <h2>Create text post draft</h2>
         <p className="muted">
-          Instagram is intentionally unavailable for text-only posts. Image
-          upload and generated-image review are the next media-adapter step.
+          Instagram requires an approved image. Local uploads are hashed
+          immediately; provider publishing becomes available only when this
+          workspace has a configured public HTTPS origin.
         </p>
+        <section className="card stack">
+          <h3>Optional approved image</h3>
+          <div className="billing-setup">
+            <label>
+              Image
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) =>
+                  setMediaUpload({
+                    ...mediaUpload,
+                    file: event.target.files?.[0] ?? null,
+                  })
+                }
+              />
+            </label>
+            <label>
+              Accessible alt text
+              <input
+                required={Boolean(mediaUpload.file)}
+                maxLength="500"
+                value={mediaUpload.altText}
+                onChange={(event) =>
+                  setMediaUpload({
+                    ...mediaUpload,
+                    altText: event.target.value,
+                  })
+                }
+              />
+            </label>
+            <button
+              type="button"
+              className="btn"
+              disabled={
+                Boolean(busy) ||
+                !mediaUpload.file ||
+                !mediaUpload.altText.trim()
+              }
+              onClick={uploadMedia}
+            >
+              Hash and save image
+            </button>
+          </div>
+          <label>
+            Use saved image
+            <select
+              value={draft.mediaAssetId}
+              onChange={(event) =>
+                setDraft({ ...draft, mediaAssetId: event.target.value })
+              }
+            >
+              <option value="">Text only</option>
+              {mediaAssets.map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.altText} · {asset.publicUrl ? "hosted" : "local only"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
         <div className="billing-fields">
           <label>
             Calendar title
