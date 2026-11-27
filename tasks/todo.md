@@ -69,7 +69,9 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 
 - [ ] Focused behavior, failure, ownership, concurrency and restart tests pass.
 - [ ] Full `npm test`, `npm run test:desktop`, `npm run lint` and `npm run build` pass before the module is promoted.
-- [ ] Desktop package verification and recipient-laptop acceptance are refreshed for a release candidate.
+- [x] Refresh desktop package verification for the current private-handoff build.
+  - Evidence: the clean current revision produced schema-3 hash-bound installer and portable artifacts; package verification, packaged-server smoke and isolated portable first-run/restart persistence passed on 27 November 2026. `dist-desktop/desktop-build.json` records the exact source commit and hashes.
+- [ ] Complete independent recipient-laptop acceptance for the exact signed installer hash.
 
 ## 1. Atomic state snapshots
 - [x] Add a shared JSON writer with unique temporary files, serialized same-process writes, flushed contents and error cleanup.
