@@ -108,3 +108,17 @@ test("recovers a staged bill after an interrupted ledger post and preserves orig
     assert.equal(payables.listBills(owner).data[0].status, "unpaid"); assert.equal(ledger.listEntries(owner).data.length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("recovers a staged payment reversal after an interrupted ledger reversal", async () => {
+  let failReverse = true;
+  const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), trialBalance: (...args) => ledger.trialBalance(...args), assertPostingAllowed: (...args) => ledger.assertPostingAllowed(...args), post: (...args) => ledger.post(...args), reverse: (...args) => failReverse ? Promise.reject(new Error("synthetic reversal outage")) : ledger.reverse(...args) });
+  const { root, payables, supplier } = await fixture({ ledgerAdapter: adapter });
+  try {
+    const bill = await payables.recordBill(owner, billInput(supplier.id));
+    const payment = await payables.recordPayment(owner, bill.id, { accountingDate: "2026-11-15", amountMinor: 10000, method: "bank", externalReference: "BANK-RETRY", idempotencyKey: "payment:retry" });
+    await assert.rejects(() => payables.reversePayment(owner, payment.id, { accountingDate: "2026-11-16", reason: "Wrong payment", idempotencyKey: "payment:retry:reverse" }), /reversal outage/);
+    assert.equal(payables.billDetail(owner, bill.id).payments[0].reversal.status, "pending_post");
+    failReverse = false; assert.deepEqual(await payables.reconcilePending(owner), { reconciled: 1, failed: 0 });
+    assert.equal(payables.getBill(owner, bill.id).outstandingMinor, 25000); assert.equal(payables.billDetail(owner, bill.id).payments[0].reversal.status, "posted");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -197,7 +197,12 @@ export class PayablesStore {
     const requestDigest = digest({ accountingDate, reason, idempotencyKey });
     const staged = await this.#commit((owners) => { const current = ownerState(owners, ownerId).payments.find((item) => item.id === paymentId); if (current.reversal) { if (current.reversal.requestDigest !== requestDigest) fail("Payment is already reversed", 409); return current; } current.reversal = { accountingDate, reason, idempotencyKey, requestDigest, status: "pending_post", ledgerJournalId: null }; current.updatedAt = this.clock(); return current; });
     if (staged.reversal.status === "posted") return staged;
-    const journal = await this.ledger.reverse(ownerId, staged.ledgerJournalId, { accountingDate, reason, idempotencyKey: `payables:payment-reversal:${staged.id}` });
+    return this.#postPaymentReversal(ownerId, paymentId);
+  }
+
+  async #postPaymentReversal(ownerId, paymentId) {
+    const owner = ownerState(this.owners, ownerId); const payment = owner?.payments.find((item) => item.id === paymentId); if (!payment?.reversal) fail("Payment reversal not found", 404); if (payment.reversal.status === "posted") return clone(payment);
+    const journal = await this.ledger.reverse(ownerId, payment.ledgerJournalId, { accountingDate: payment.reversal.accountingDate, reason: payment.reversal.reason, idempotencyKey: `payables:payment-reversal:${payment.id}` });
     return this.#commit((owners) => { const currentOwner = ownerState(owners, ownerId); const current = currentOwner.payments.find((item) => item.id === paymentId); current.reversal.status = "posted"; current.reversal.ledgerJournalId = journal.id; current.updatedAt = this.clock(); refreshBill(currentOwner, currentOwner.bills.find((item) => item.id === current.billId)); return current; });
   }
 
@@ -207,7 +212,12 @@ export class PayablesStore {
     const requestDigest = digest({ accountingDate, reason, idempotencyKey });
     const staged = await this.#commit((owners) => { const current = ownerState(owners, ownerId).bills.find((item) => item.id === billId); if (current.reversal) { if (current.reversal.requestDigest !== requestDigest) fail("Bill is already reversed", 409); return current; } current.reversal = { accountingDate, reason, idempotencyKey, requestDigest, status: "pending_post", ledgerJournalId: null }; current.updatedAt = this.clock(); return current; });
     if (staged.reversal.status === "posted") return staged;
-    const journal = await this.ledger.reverse(ownerId, staged.ledgerJournalId, { accountingDate, reason, idempotencyKey: `payables:bill-reversal:${staged.id}` });
+    return this.#postBillReversal(ownerId, billId);
+  }
+
+  async #postBillReversal(ownerId, billId) {
+    const owner = ownerState(this.owners, ownerId); const bill = owner?.bills.find((item) => item.id === billId); if (!bill?.reversal) fail("Bill reversal not found", 404); if (bill.reversal.status === "posted") return clone(bill);
+    const journal = await this.ledger.reverse(ownerId, bill.ledgerJournalId, { accountingDate: bill.reversal.accountingDate, reason: bill.reversal.reason, idempotencyKey: `payables:bill-reversal:${bill.id}` });
     return this.#commit((owners) => { const currentOwner = ownerState(owners, ownerId); const current = currentOwner.bills.find((item) => item.id === billId); current.reversal.status = "posted"; current.reversal.ledgerJournalId = journal.id; current.updatedAt = this.clock(); refreshBill(currentOwner, current); return current; });
   }
 
@@ -225,6 +235,8 @@ export class PayablesStore {
     assertOwner(ownerId); let reconciled = 0; let failed = 0;
     for (const bill of ownerState(this.owners, ownerId)?.bills ?? []) if (!bill.ledgerJournalId) { try { const posted = await this.#postBill(ownerId, bill.id); reconciled += 1; if (posted.requestedSettlement) await this.recordPayment(ownerId, posted.id, { ...posted.requestedSettlement, amountMinor: posted.totalMinor }); } catch { failed += 1; } }
     for (const payment of ownerState(this.owners, ownerId)?.payments ?? []) if (!payment.ledgerJournalId) { try { await this.#postPayment(ownerId, payment.id); reconciled += 1; } catch { failed += 1; } }
+    for (const payment of ownerState(this.owners, ownerId)?.payments ?? []) if (payment.reversal?.status === "pending_post") { try { await this.#postPaymentReversal(ownerId, payment.id); reconciled += 1; } catch { failed += 1; } }
+    for (const bill of ownerState(this.owners, ownerId)?.bills ?? []) if (bill.reversal?.status === "pending_post") { try { await this.#postBillReversal(ownerId, bill.id); reconciled += 1; } catch { failed += 1; } }
     return { reconciled, failed };
   }
 
