@@ -40,10 +40,14 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 - [x] Confirm the India billing contract in [SPEC-india-billing.md](../SPEC-india-billing.md), including GST modes, owner-entered tax applicability and no fabricated IRN/QR data.
 - [x] Confirm the approved publishing contract in [SPEC-social-publishing.md](../SPEC-social-publishing.md), including exact approval and the hosted-media requirement for image publishing.
 - [x] Confirm consent-based WhatsApp automation in [SPEC-whatsapp-automation.md](../SPEC-whatsapp-automation.md), including opt-in evidence, approved templates, quiet hours and delivery reconciliation.
-- [ ] Build India bill templates, exact GST calculations, immutable issuance, recorded sale journals, print and sales history.
-- [ ] Build shared approved content/media calendar, scheduler and provider reconciliation.
-- [ ] Upgrade Google Business publishing and add Facebook, Instagram and LinkedIn adapters after provider access acceptance.
-- [ ] Build WhatsApp consent, template sync, campaign/reminder scheduling, Cloud API send and webhook receipts.
+- [x] Build India bill templates, exact GST calculations, immutable issuance, recorded sale journals, print and sales history.
+  - Evidence: reusable template CRUD, GST/bill-of-supply/non-GST/reverse-charge modes, GSTIN/state checks, Indian financial-year numbering, ledger reconciliation, print/API/UI tests and owner export landed through `5613880`.
+- [x] Build shared approved content/media calendar, scheduler and provider reconciliation.
+  - Evidence: immutable revisions and media hashes, evidence-linked keywords, exact approval, per-destination claims, unknown outcomes, audit/export, local scheduler and UI landed in `46a97aa`, `4538cd9` and `65db135`.
+- [x] Upgrade Google Business publishing and add Facebook, Instagram and LinkedIn adapters after provider access acceptance.
+  - Evidence: current request adapters and mocked contract tests exist for GBP, Facebook, Instagram public-image containers and LinkedIn text in `8c51b3f`; real provider/app-review acceptance remains a release gate rather than an implementation checkbox.
+- [x] Build WhatsApp consent, template sync, campaign/reminder scheduling, Cloud API send and webhook receipts.
+  - Evidence: consent/opt-out, provider template sync, quiet hours/caps/kill switch, one-minute scheduling, Cloud API submission, signed webhook status handling, API/UI/export and restart tests landed in `6081ebc`; real Meta account acceptance remains open.
 
 - [x] Approve [quote-to-cash specification](../SPEC-quote-to-cash.md).
   - Evidence: owner approved on 2026-11-26.
@@ -57,7 +61,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
 - [ ] Build contracts/client portal, communications/calendar and reputation workflows through an optional hosted companion.
-- [ ] Build exact-content approved Facebook, Instagram, LinkedIn and Google Business publishing with scheduling and provider reconciliation.
+- [x] Build exact-content approved Facebook, Instagram, LinkedIn and Google Business publishing with scheduling and provider reconciliation.
+  - Evidence: social revisions freeze exact evidence, copy, destination, CTA and media hash; text execution covers GBP/Facebook/LinkedIn, hosted immutable images cover GBP/Facebook/Instagram, and uncertain results stop for review. LinkedIn image upload and real-account provider acceptance remain explicit release limitations.
 - [ ] Build roles, mobile/multi-device sync and consolidated business insights after transactional hosted storage is accepted.
 
 ### Checkpoint after each module
