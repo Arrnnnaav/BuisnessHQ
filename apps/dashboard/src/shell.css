@@ -604,6 +604,18 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 .accounting-section-head { display: flex; justify-content: space-between; gap: 16px; align-items: end; }
 .accounting-section-head p { margin: 3px 0 14px; }
 .accounting-table-wrap { overflow-x: auto; }
+.report-period { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+.report-period label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+.report-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.report-tabs button { border: 0; border-bottom: 3px solid transparent; background: transparent; padding: 10px 14px; color: var(--muted); cursor: pointer; }
+.report-tabs button[aria-selected="true"] { border-color: var(--blue); color: var(--ink); font-weight: 700; }
+.financial-reports-page table { width: 100%; }
+.financial-reports-page table + table { margin-top: 24px; }
+.financial-reports-page th:last-child, .financial-reports-page td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.report-total td { border-top: 2px solid var(--line); font-weight: 700; }
+.report-negative { color: #a12626; }
+.report-balanced { color: var(--green); font-weight: 700; }
+.report-drilldown { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .accounting-journals table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .accounting-journals th { color: var(--muted); text-align: left; font-size: 11px; font-weight: 650; }
 .accounting-journals th, .accounting-journals td { padding: 11px 10px; border-top: 1px solid var(--line); white-space: nowrap; }

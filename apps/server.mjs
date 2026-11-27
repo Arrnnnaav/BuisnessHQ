@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, buildSocialContentProposal, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PayablesStore, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, SocialMediaStore, SocialPublishingStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WhatsAppAutomationStore, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, AuthService, buildFinancialReports, buildSocialContentProposal, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, financialReportCsv, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PayablesStore, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, SocialMediaStore, SocialPublishingStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WhatsAppAutomationStore, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -620,6 +620,16 @@ async function handleRequest(req, res) {
       return json(res, { error: "Unsupported bill action" }, 405);
     }
 
+    if ((url.pathname === "/api/accounting/reports" || url.pathname === "/api/accounting/reports/export") && req.method === "GET") {
+      const report = buildFinancialReports(ledger.exportData(user.id), { from: url.searchParams.get("from"), to: url.searchParams.get("to") });
+      if (url.pathname.endsWith("/export")) {
+        const type = url.searchParams.get("type"); const output = financialReportCsv(report, type);
+        audit.record({ action: "accounting.report-exported", ownerId: user.id, type, from: report.from, to: report.to });
+        res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="businessos-${type}-${report.from}-to-${report.to}.csv"`, "cache-control": "no-store", "x-content-type-options": "nosniff" }); res.end(output); return;
+      }
+      audit.record({ action: "accounting.report-viewed", ownerId: user.id, from: report.from, to: report.to });
+      return json(res, report);
+    }
     const accountingRoute = url.pathname.match(/^\/api\/accounting(?:\/(ledger|accounts|entries|trial-balance|periods\/lock|integrity))?(?:\/([^/]+))?(?:\/(status|reverse))?$/);
     if (accountingRoute) {
       const [, resource, recordId, action] = accountingRoute;

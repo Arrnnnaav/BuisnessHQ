@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildFinancialReports, financialReportCsv } from "../core/accounting/financial-reports.mjs";
+
+const accounts = [
+  { id: "cash", code: "1000", name: "Cash", type: "asset", isActive: true },
+  { id: "ar", code: "1100", name: "Accounts receivable", type: "asset", isActive: true },
+  { id: "ap", code: "2000", name: "Accounts payable", type: "liability", isActive: true },
+  { id: "equity", code: "3000", name: "Owner equity", type: "equity", isActive: true },
+  { id: "sales", code: "4000", name: "Sales", type: "revenue", isActive: true },
+  { id: "expense", code: "6000", name: "=Operating expense", type: "expense", isActive: true },
+];
+const entry = (id, sequence, accountingDate, description, lines, extra = {}) => ({ id, sequence, accountingDate, description, sourceReference: `test:${id}`, totalMinor: lines.filter((line) => line.side === "debit").reduce((sum, line) => sum + line.amountMinor, 0), lines: lines.map((line, index) => ({ lineNumber: index + 1, ...line })), ...extra });
+const ledger = {
+  functionalCurrency: "INR",
+  accounts,
+  periods: [],
+  integrity: { valid: true },
+  entries: [
+    entry("capital", 1, "2025-12-31", "Opening capital", [{ accountId: "cash", side: "debit", amountMinor: 100000 }, { accountId: "equity", side: "credit", amountMinor: 100000 }]),
+    entry("sale", 2, "2026-01-10", "Customer invoice", [{ accountId: "ar", side: "debit", amountMinor: 50000 }, { accountId: "sales", side: "credit", amountMinor: 50000 }]),
+    entry("expense-1", 3, "2026-02-01", "Incorrect expense", [{ accountId: "expense", side: "debit", amountMinor: 20000 }, { accountId: "cash", side: "credit", amountMinor: 20000 }]),
+    entry("expense-1-reversal", 4, "2026-02-02", "Reversal: incorrect expense", [{ accountId: "expense", side: "credit", amountMinor: 20000 }, { accountId: "cash", side: "debit", amountMinor: 20000 }], { reversalOf: "expense-1" }),
+    entry("expense-2", 5, "2026-03-01", "Rent", [{ accountId: "expense", side: "debit", amountMinor: 10000 }, { accountId: "cash", side: "credit", amountMinor: 10000 }]),
+  ],
+};
+
+test("builds P&L and general ledger using inclusive dates and natural balances", () => {
+  const report = buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" });
+  assert.equal(report.currency, "INR");
+  assert.equal(report.profitAndLoss.totalRevenueMinor, 50000); assert.equal(report.profitAndLoss.totalExpenseMinor, 10000); assert.equal(report.profitAndLoss.netProfitMinor, 40000);
+  const cash = report.generalLedger.accounts.find((account) => account.id === "cash");
+  assert.equal(cash.openingNaturalMinor, 100000); assert.equal(cash.periodDebitMinor, 20000); assert.equal(cash.periodCreditMinor, 30000); assert.equal(cash.closingNaturalMinor, 90000); assert.equal(cash.entries.length, 3);
+  const expense = report.generalLedger.accounts.find((account) => account.id === "expense");
+  assert.equal(expense.periodDebitMinor, 30000); assert.equal(expense.periodCreditMinor, 20000); assert.equal(expense.closingNaturalMinor, 10000);
+});
+
+test("builds a balanced balance sheet with current earnings", () => {
+  const report = buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" });
+  assert.equal(report.balanceSheet.totalAssetsMinor, 140000); assert.equal(report.balanceSheet.totalLiabilitiesMinor, 0);
+  assert.equal(report.balanceSheet.accountEquityMinor, 100000); assert.equal(report.balanceSheet.currentEarningsMinor, 40000);
+  assert.equal(report.balanceSheet.totalLiabilitiesAndEquityMinor, 140000); assert.equal(report.balanceSheet.differenceMinor, 0); assert.equal(report.balanceSheet.isBalanced, true);
+});
+
+test("uses cumulative earnings for an as-of balance sheet even when P&L starts later", () => {
+  const report = buildFinancialReports(ledger, { from: "2026-03-01", to: "2026-03-31" });
+  assert.equal(report.profitAndLoss.netProfitMinor, -10000);
+  assert.equal(report.balanceSheet.currentEarningsMinor, 40000); assert.equal(report.balanceSheet.isBalanced, true);
+});
+
+test("exports deterministic formula-safe CSV", () => {
+  const report = buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" });
+  const csv = financialReportCsv(report, "profit-and-loss");
+  assert.match(csv, /^Report,Profit and loss/m); assert.match(csv, /6000,'=Operating expense,10000/); assert.doesNotMatch(csv, /\n6000,=Operating expense/);
+  assert.equal(financialReportCsv(report, "balance-sheet").includes("Current earnings,40000"), true);
+  assert.equal(financialReportCsv(report, "general-ledger").includes("Opening natural balance"), true);
+});
+
+test("rejects invalid periods and unverified ledger snapshots", () => {
+  assert.throws(() => buildFinancialReports(ledger, { from: "2026-04-01", to: "2026-03-31" }), /start/i);
+  assert.throws(() => buildFinancialReports({ ...ledger, integrity: { valid: false } }, { from: "2026-01-01", to: "2026-03-31" }), /integrity/i);
+  assert.throws(() => buildFinancialReports(null, { from: "2026-01-01", to: "2026-03-31" }), /initialize/i);
+});

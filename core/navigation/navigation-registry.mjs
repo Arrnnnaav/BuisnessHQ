@@ -11,6 +11,7 @@ const CORE = [
   { id: "business-profile", title: "Business Profile", icon: "◎", route: "/business-profile" },
   { id: "tasks", title: "Tasks", icon: "✓", route: "/tasks", badge: "tasksDue" },
   { id: "accounting", title: "Accounting", icon: "¤", route: "/accounting" },
+  { id: "financial-reports", title: "Reports", icon: "▧", route: "/financial-reports" },
   { id: "receivables", title: "Invoices", icon: "▤", route: "/receivables" },
   { id: "payables", title: "Bills & Expenses", icon: "▥", route: "/payables" },
   { id: "billing", title: "Create Bill", icon: "₹", route: "/billing" },

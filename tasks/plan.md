@@ -37,9 +37,9 @@ Risks: duplicate supplier references and concurrent payments are rejected throug
 
 Contract: `SPEC-financial-reports.md`. Build read-only deterministic reports on the verified ledger before bank reconciliation or POS adds more posting sources.
 
-1. Test and implement pure general-ledger, P&L and balance-sheet derivation plus formula-safe CSV.
-2. Add authenticated owner-isolated report/export routes and real-server acceptance.
-3. Add the Financial Reports dashboard route, filters and drill-down.
+1. [x] Test and implement pure general-ledger, P&L and balance-sheet derivation plus formula-safe CSV.
+2. [x] Add authenticated owner-isolated report/export routes and real-server acceptance.
+3. [x] Add the Financial Reports dashboard route, filters and drill-down.
 4. Run focused, foundation, full, lint, production-build and desktop gates; rebuild the portable artifact from a clean checkpoint.
 
 Cash flow, comparisons, budgets and statutory reports remain later reviewed slices. Reports must expose any imbalance rather than compensating for it silently.

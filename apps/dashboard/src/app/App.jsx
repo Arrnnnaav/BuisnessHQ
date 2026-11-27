@@ -21,6 +21,7 @@ import { PointAIGuidePage } from "../core/pointai/PointAIGuidePage.jsx";
 import { PublicBookingPage } from "../core/booking/PublicBookingPage.jsx";
 
 const AccountingPage = lazy(() => import("../core/accounting/AccountingPage.jsx").then((module) => ({ default: module.AccountingPage })));
+const FinancialReportsPage = lazy(() => import("../core/accounting/FinancialReportsPage.jsx").then((module) => ({ default: module.FinancialReportsPage })));
 const ReceivablesPage = lazy(() => import("../core/receivables/ReceivablesPage.jsx").then((module) => ({ default: module.ReceivablesPage })));
 const PayablesPage = lazy(() => import("../core/payables/PayablesPage.jsx").then((module) => ({ default: module.PayablesPage })));
 const IndiaBillingPage = lazy(() => import("../core/india-billing/IndiaBillingPage.jsx").then((module) => ({ default: module.IndiaBillingPage })));
@@ -47,6 +48,7 @@ function AuthenticatedApp({ navigation }) {
       <Route path="/business-profile" element={<BusinessProfilePage />} />
       <Route path="/tasks" element={<TasksPage />} />
       <Route path="/accounting" element={<Suspense fallback={<p className="notice" role="status">Loading accounting…</p>}><AccountingPage /></Suspense>} />
+      <Route path="/financial-reports" element={<Suspense fallback={<p className="notice" role="status">Loading reports…</p>}><FinancialReportsPage /></Suspense>} />
       <Route path="/receivables" element={<Suspense fallback={<p className="notice" role="status">Loading invoices…</p>}><ReceivablesPage /></Suspense>} />
       <Route path="/payables" element={<Suspense fallback={<p className="notice" role="status">Loading payables…</p>}><PayablesPage /></Suspense>} />
       <Route path="/billing" element={<Suspense fallback={<p className="notice" role="status">Loading billing…</p>}><IndiaBillingPage /></Suspense>} />

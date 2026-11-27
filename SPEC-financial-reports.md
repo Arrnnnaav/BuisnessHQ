@@ -36,7 +36,7 @@ Deliver the first `financial-reports` slice from `CAPABILITY_MAP.md`: turn the e
 
 - `core/accounting/financial-reports.mjs` — pure report derivation and CSV generation.
 - `apps/server.mjs` — authenticated report and export routes.
-- `apps/dashboard/src/core/financial-reports/FinancialReportsPage.jsx` — filters, summaries and drill-down.
+- `apps/dashboard/src/core/accounting/FinancialReportsPage.jsx` — filters, summaries and drill-down.
 - `tests/financial-reports*.test.mjs` — pure and real-server acceptance.
 
 ## Code style

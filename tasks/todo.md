@@ -61,8 +61,9 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
   - [x] Payables store: suppliers, immutable bills, payments, reversals, aging and restart reconciliation (`SPEC-expenses-payables.md`).
   - [x] Payables authenticated API, audit/export and overdue tasks.
   - [x] Payables desktop UI plus focused, foundation, lint, build and desktop gates.
-  - [ ] Bank statement import/reconciliation and core financial statements remain separate modules.
-  - [ ] Financial reports: general ledger, profit and loss, balance sheet and CSV export (`SPEC-financial-reports.md`).
+  - [ ] Bank statement import/reconciliation remains a separate module.
+  - [x] Financial reports: general ledger, profit and loss, balance sheet and CSV export (`SPEC-financial-reports.md`).
+    - Evidence: deterministic verified-ledger derivation, opening/period/closing natural balances, cumulative current earnings, imbalance disclosure, formula-safe CSV, authenticated owner isolation, no-mutation API acceptance and lazy-loaded report UI pass focused and full suites on 2026-11-27.
   - [ ] Cash flow, comparative periods and budgets remain follow-on report slices.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
@@ -73,8 +74,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
 
 ### Checkpoint after each module
 
-- [ ] Focused behavior, failure, ownership, concurrency and restart tests pass.
-- [ ] Full `npm test`, `npm run test:desktop`, `npm run lint` and `npm run build` pass before the module is promoted.
+- [x] Financial-report focused behavior, failure, ownership and no-mutation tests pass.
+- [x] Financial-report full `npm test`, `npm run test:desktop`, `npm run lint` and `npm run build` gates pass on 2026-11-27.
 - [x] Refresh desktop package verification for the current private-handoff build.
   - Evidence: the clean current revision produced schema-3 hash-bound installer and portable artifacts; package verification, packaged-server smoke and isolated portable first-run/restart persistence passed on 27 November 2026. `dist-desktop/desktop-build.json` records the exact source commit and hashes.
 - [ ] Complete independent recipient-laptop acceptance for the exact signed installer hash.
