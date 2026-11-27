@@ -13,7 +13,9 @@ const blank = () => ({
   goal: "awareness",
   evidence: "",
   keywords: "",
-  text: "",
+  texts: { google_business: "", facebook: "", instagram: "", linkedin: "" },
+  imageBrief: "",
+  proposal: null,
   destinationIds: {
     google_business: "",
     facebook: "",
@@ -98,8 +100,10 @@ export function SocialPublishingPage() {
       .map(([network]) => ({
         network,
         destinationId: draft.destinationIds[network],
-        text: draft.text,
-        ctaUrl: "",
+        text: draft.texts[network],
+        ctaUrl:
+          draft.proposal?.destinations.find((item) => item.network === network)
+            ?.ctaUrl ?? "",
         postType: "standard",
       }));
     const selectedMedia = mediaAssets.find(
@@ -108,15 +112,17 @@ export function SocialPublishingPage() {
     const input = {
       title: draft.title,
       goal: draft.goal,
-      evidence: [
+      evidence: draft.proposal?.evidence ?? [
         { source: "owner-verified", id: evidenceId, excerpt: draft.evidence },
       ],
-      keywords: draft.keywords
-        .split(",")
-        .map((term) => term.trim())
-        .filter(Boolean)
-        .map((term) => ({ term, source: "owner research", evidenceId })),
-      imageBrief: "",
+      keywords:
+        draft.proposal?.keywords ??
+        draft.keywords
+          .split(",")
+          .map((term) => term.trim())
+          .filter(Boolean)
+          .map((term) => ({ term, source: "owner research", evidenceId })),
+      imageBrief: draft.imageBrief,
       media: selectedMedia
         ? {
             kind: "uploaded",
@@ -137,6 +143,35 @@ export function SocialPublishingPage() {
       "Draft saved. Review its exact text and hash before approval.",
     );
     if (result) setDraft(blank());
+  };
+  const suggest = async () => {
+    const destinations = Object.entries(draft.networks)
+      .filter(([, enabled]) => enabled)
+      .map(([network]) => ({
+        network,
+        destinationId: draft.destinationIds[network],
+      }));
+    const result = await run(
+      "suggest",
+      () => api.proposeSocialContent({ goal: draft.goal, destinations }),
+      "Network-specific draft created from verified local evidence. Review and edit every word.",
+    );
+    if (result)
+      setDraft((current) => ({
+        ...current,
+        title: result.title,
+        goal: result.goal,
+        evidence: result.evidence.map((item) => item.excerpt).join("\n"),
+        keywords: result.keywords.map((item) => item.term).join(", "),
+        imageBrief: result.imageBrief,
+        texts: {
+          ...current.texts,
+          ...Object.fromEntries(
+            result.destinations.map((item) => [item.network, item.text]),
+          ),
+        },
+        proposal: result,
+      }));
   };
   const uploadMedia = async (event) => {
     event.preventDefault();
@@ -478,32 +513,73 @@ export function SocialPublishingPage() {
                 {labels[network]}
               </label>
               {enabled ? (
-                <label>
-                  {labels[network]} destination ID
-                  <input
-                    required
-                    maxLength="300"
-                    value={draft.destinationIds[network]}
-                    placeholder={
-                      network === "google_business"
-                        ? "accounts/.../locations/..."
-                        : "Numeric Page or organization ID"
-                    }
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        destinationIds: {
-                          ...draft.destinationIds,
-                          [network]: event.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
+                <>
+                  <label>
+                    {labels[network]} destination ID
+                    <input
+                      required
+                      maxLength="300"
+                      value={draft.destinationIds[network]}
+                      placeholder={
+                        network === "google_business"
+                          ? "accounts/.../locations/..."
+                          : "Numeric Page or organization ID"
+                      }
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          destinationIds: {
+                            ...draft.destinationIds,
+                            [network]: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {labels[network]} text
+                    <textarea
+                      required
+                      rows="5"
+                      maxLength={
+                        network === "instagram"
+                          ? 2200
+                          : network === "linkedin"
+                            ? 3000
+                            : network === "google_business"
+                              ? 1500
+                              : 10000
+                      }
+                      value={draft.texts[network]}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          texts: {
+                            ...draft.texts,
+                            [network]: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </>
               ) : null}
             </div>
           ))}
         </fieldset>
+        <button
+          type="button"
+          className="btn"
+          disabled={
+            Boolean(busy) ||
+            !Object.entries(draft.networks).some(
+              ([network, enabled]) => enabled && draft.destinationIds[network],
+            )
+          }
+          onClick={suggest}
+        >
+          Suggest from verified company facts
+        </button>
         <label>
           Verified business evidence
           <textarea
@@ -512,7 +588,11 @@ export function SocialPublishingPage() {
             maxLength="1000"
             value={draft.evidence}
             onChange={(event) =>
-              setDraft({ ...draft, evidence: event.target.value })
+              setDraft({
+                ...draft,
+                evidence: event.target.value,
+                proposal: null,
+              })
             }
           />
         </label>
@@ -522,19 +602,22 @@ export function SocialPublishingPage() {
             maxLength="1000"
             value={draft.keywords}
             onChange={(event) =>
-              setDraft({ ...draft, keywords: event.target.value })
+              setDraft({
+                ...draft,
+                keywords: event.target.value,
+                proposal: null,
+              })
             }
           />
         </label>
         <label>
-          Post text
+          Image brief
           <textarea
-            required
-            rows="6"
-            maxLength="3000"
-            value={draft.text}
+            rows="4"
+            maxLength="2000"
+            value={draft.imageBrief}
             onChange={(event) =>
-              setDraft({ ...draft, text: event.target.value })
+              setDraft({ ...draft, imageBrief: event.target.value })
             }
           />
         </label>

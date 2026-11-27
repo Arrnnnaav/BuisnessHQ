@@ -149,6 +149,7 @@ export const api = {
   scheduleWhatsAppTemplate: (input) => request("/api/whatsapp-automation/messages", { method: "POST", body: input }),
   runWhatsAppAutomation: () => request("/api/whatsapp-automation/run", { method: "POST", body: {} }),
   socialPublishing: () => request("/api/social-publishing"),
+  proposeSocialContent: (input) => request("/api/social-publishing/proposal", { method: "POST", body: input }),
   socialMedia: () => request("/api/social-publishing/media"),
   uploadSocialMedia: (input) => request("/api/social-publishing/media", { method: "POST", body: input }),
   deleteSocialMedia: (id) => request(`/api/social-publishing/media/${encodeURIComponent(id)}`, { method: "DELETE" }),

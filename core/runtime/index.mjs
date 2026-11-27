@@ -45,6 +45,7 @@ export { printableIndiaBill, inrWords } from "../accounting/printable-india-bill
 export { WhatsAppAutomationStore } from "../communications/whatsapp-automation-store.mjs";
 export { SocialPublishingStore } from "../social/social-publishing-store.mjs";
 export { SocialMediaStore } from "../social/social-media-store.mjs";
+export { buildSocialContentProposal } from "../social/social-content-proposal.mjs";
 export { GuideService } from "../guide/guide-service.mjs";
 export { GuideActions } from "../guide/guide-actions.mjs";
 export { CapabilityRecommender } from "../guide/capability-recommender.mjs";
