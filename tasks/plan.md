@@ -22,6 +22,17 @@ Implementation order: financial ledger foundation → quote-to-cash → payables
 
 Financial checkpoints: establish the immutable ledger store; add reversals and period locks; expose authenticated paginated APIs; include ledger data in encrypted recovery/export; then build the owner UI. The first store slice must prove exact integer balance, tenant isolation, idempotency, concurrency, restart and tamper detection before any invoice or POS record posts to it.
 
+### Expenses and payables slice (2026-11-27)
+
+Contract: `SPEC-expenses-payables.md`. This slice follows the approved dependency order after financial-core and quote-to-cash.
+
+1. Build and test the owner-scoped supplier/bill/payment store with ledger receipts, reversal, aging and restart reconciliation.
+2. Expose authenticated APIs, audit events, overdue tasks and workspace export; verify through a real local server.
+3. Add the Payables dashboard workflow and navigation; run lint, production build, foundation and desktop gates.
+4. Rebuild the portable artifact only after the source checkpoint is clean; signing and recipient-laptop acceptance remain separate release gates.
+
+Risks: duplicate supplier references and concurrent payments are rejected through owner-scoped uniqueness, request digests and serialized state commits; a staged record survives ledger interruption and is reconciled on startup; tax filing and external money movement remain explicitly out of scope.
+
 ## Feature-by-feature queue (2026-10-18)
 
 The ordered inventory and research log live in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`. For each feature: verify the current code, inspect current company/product and repository evidence with REA, implement one vertical slice, run focused and E2E checks, record remaining gaps. Do not claim competitor parity from a marketing page or local tests as live-provider acceptance.
