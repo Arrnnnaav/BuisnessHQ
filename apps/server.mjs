@@ -472,6 +472,9 @@ async function handleRequest(req, res) {
       if (req.method === "POST") { const result = await indiaBilling.saveTemplate(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.template-saved", ownerId: user.id, templateId: result.id }, result), 201); }
       return json(res, { error: "Unsupported bill template action" }, 405);
     }
+    const indiaTemplateRoute = url.pathname.match(/^\/api\/india-billing\/templates\/([^/]+)$/);
+    if (indiaTemplateRoute && req.method === "PUT") { const result = await indiaBilling.updateTemplate(user.id, decodeURIComponent(indiaTemplateRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.template-updated", ownerId: user.id, templateId: result.id }, result)); }
+    if (indiaTemplateRoute && req.method === "DELETE") { const result = await indiaBilling.deleteTemplate(user.id, decodeURIComponent(indiaTemplateRoute[1])); return json(res, auditSavedAction(audit, { action: "india-billing.template-deleted", ownerId: user.id, templateId: result.id }, result)); }
     if (url.pathname === "/api/india-billing/sales" && req.method === "GET") return json(res, indiaBilling.listSales(user.id));
     if (url.pathname === "/api/india-billing/sales" && req.method === "POST") { const result = await indiaBilling.issue(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.sale-issued", ownerId: user.id, saleId: result.id, journalId: result.ledgerJournalId }, result), 201); }
     const indiaSaleRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)(?:\/(print))?$/);

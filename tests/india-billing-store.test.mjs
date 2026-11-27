@@ -24,6 +24,21 @@ test("saves reusable bill templates and returns detached owner-scoped copies", a
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("updates and deletes bill templates without crossing owners", async () => {
+  const { root, store } = await fixture(); try {
+    const template = await store.saveTemplate(owner, { name: "Old", mode: "non_gst_invoice", notes: "", lines: [{ description: "Service", hsnSac: "", quantity: 1, unitMinor: 1000, discountMinor: 0, gstRateBasisPoints: 0 }] });
+    const updated = await store.updateTemplate(owner, template.id, { name: "New", mode: "non_gst_invoice", notes: "Updated", lines: [{ description: "Service", hsnSac: "", quantity: 2, unitMinor: 1000, discountMinor: 0, gstRateBasisPoints: 0 }] }); assert.equal(updated.name, "New");
+    await assert.rejects(() => store.deleteTemplate("other", template.id), /not found/); assert.equal((await store.deleteTemplate(owner, template.id)).deleted, true); assert.deepEqual(store.listTemplates(owner), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("requires GSTIN state prefixes to match declared supplier and customer states", async () => {
+  const { root, store } = await fixture(); try {
+    const settings = store.settings(owner); settings.supplier.stateCode = "29"; await assert.rejects(() => store.configure(owner, settings), /GSTIN state/);
+    await assert.rejects(() => store.issue(owner, { mode: "gst_tax_invoice", issueDate: "2026-11-27", placeOfSupplyStateCode: "27", customer: { name: "Buyer", address: "", gstin: "29AAPFU0939F1ZV", stateCode: "27" }, settlement: "cash", idempotencyKey: "mismatch", notes: "", lines: [{ description: "Service", hsnSac: "9983", quantity: 1, unitMinor: 5000, discountMinor: 0, gstRateBasisPoints: 1800 }] }), /GSTIN state/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("reconciles a bill after an interrupted ledger post", async () => {
   let unavailable = true; const adapter = (ledger) => ({ listAccounts: (...args) => ledger.listAccounts(...args), post: (...args) => unavailable ? Promise.reject(new Error("synthetic ledger outage")) : ledger.post(...args) });
   const { root, store, ledger } = await fixture({ ledgerAdapter: adapter }); try {

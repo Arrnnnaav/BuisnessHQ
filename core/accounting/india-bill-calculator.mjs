@@ -20,9 +20,12 @@ const taxFor = (amountMinor, rateBasisPoints) => {
 };
 
 export const validateGstin = (value) => typeof value === "string" && GSTIN.test(value.trim().toUpperCase());
+export const validateIndianStateCode = (value) => typeof value === "string" && /^(0[1-9]|[12][0-9]|3[0-8]|97)$/.test(value);
 
 export function calculateIndiaBill(input) {
   if (!input || typeof input !== "object" || Array.isArray(input) || !MODES.has(input.mode)) fail("Choose a supported bill mode");
+  if (input.reverseCharge !== undefined && typeof input.reverseCharge !== "boolean") fail("Reverse charge choice is invalid");
+  if (input.reverseCharge && input.mode !== "gst_tax_invoice") fail("Reverse charge is only available on a GST tax invoice");
   if (!Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 100) fail("A bill requires 1 to 100 lines");
   const taxable = input.mode === "gst_tax_invoice";
   const supplierStateCode = taxable ? stateCode(input.supplierStateCode, "Supplier state") : null;
@@ -36,12 +39,12 @@ export function calculateIndiaBill(input) {
     const grossMinor = quantity * unitMinor; if (!Number.isSafeInteger(grossMinor)) fail("Bill amount is too large");
     const discountMinor = whole(line.discountMinor ?? 0, "Line discount", { maximum: grossMinor }); if (discountMinor > grossMinor) fail("Line discount cannot exceed gross amount");
     const taxableMinor = grossMinor - discountMinor; const gstRateBasisPoints = taxable ? whole(line.gstRateBasisPoints, "GST rate", { maximum: 10000 }) : 0; const cessRateBasisPoints = taxable ? whole(line.cessRateBasisPoints ?? 0, "Cess rate", { maximum: 10000 }) : 0;
-    const gstMinor = taxable ? taxFor(taxableMinor, gstRateBasisPoints) : 0; const cessMinor = taxable ? taxFor(taxableMinor, cessRateBasisPoints) : 0;
+    const gstMinor = taxable && !input.reverseCharge ? taxFor(taxableMinor, gstRateBasisPoints) : 0; const cessMinor = taxable && !input.reverseCharge ? taxFor(taxableMinor, cessRateBasisPoints) : 0;
     const igstMinor = interstate ? gstMinor : 0; const cgstMinor = taxable && !interstate ? Math.floor(gstMinor / 2) : 0; const sgstMinor = taxable && !interstate ? gstMinor - cgstMinor : 0; const totalMinor = taxableMinor + gstMinor + cessMinor;
     const normalized = { description, hsnSac, quantity, unitMinor, grossMinor, discountMinor, taxableMinor, gstRateBasisPoints, cgstMinor, sgstMinor, igstMinor, cessMinor, totalMinor };
     for (const key of ["grossMinor", "discountMinor", "taxableMinor", "cgstMinor", "sgstMinor", "igstMinor", "cessMinor", "totalMinor"]) { totals[key] += normalized[key]; if (!Number.isSafeInteger(totals[key])) fail("Bill total is too large"); }
     return normalized;
   });
   totals.taxMinor = totals.cgstMinor + totals.sgstMinor + totals.igstMinor + totals.cessMinor;
-  return { mode: input.mode, supplierStateCode, placeOfSupplyStateCode, interstate, lines, totals };
+  return { mode: input.mode, reverseCharge: input.reverseCharge === true, supplierStateCode, placeOfSupplyStateCode, interstate, lines, totals };
 }
