@@ -12,6 +12,7 @@ const CORE = [
   { id: "tasks", title: "Tasks", icon: "✓", route: "/tasks", badge: "tasksDue" },
   { id: "accounting", title: "Accounting", icon: "¤", route: "/accounting" },
   { id: "receivables", title: "Invoices", icon: "▤", route: "/receivables" },
+  { id: "payables", title: "Bills & Expenses", icon: "▥", route: "/payables" },
   { id: "billing", title: "Create Bill", icon: "₹", route: "/billing" },
   { id: "whatsapp-automation", title: "WhatsApp", icon: "◉", route: "/whatsapp-automation" },
   { id: "social-publishing", title: "Social Calendar", icon: "◆", route: "/social-publishing" },

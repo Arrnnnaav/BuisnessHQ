@@ -22,6 +22,7 @@ import { PublicBookingPage } from "../core/booking/PublicBookingPage.jsx";
 
 const AccountingPage = lazy(() => import("../core/accounting/AccountingPage.jsx").then((module) => ({ default: module.AccountingPage })));
 const ReceivablesPage = lazy(() => import("../core/receivables/ReceivablesPage.jsx").then((module) => ({ default: module.ReceivablesPage })));
+const PayablesPage = lazy(() => import("../core/payables/PayablesPage.jsx").then((module) => ({ default: module.PayablesPage })));
 const IndiaBillingPage = lazy(() => import("../core/india-billing/IndiaBillingPage.jsx").then((module) => ({ default: module.IndiaBillingPage })));
 const WhatsAppAutomationPage = lazy(() => import("../core/whatsapp-automation/WhatsAppAutomationPage.jsx").then((module) => ({ default: module.WhatsAppAutomationPage })));
 const SocialPublishingPage = lazy(() => import("../core/social-publishing/SocialPublishingPage.jsx").then((module) => ({ default: module.SocialPublishingPage })));
@@ -47,6 +48,7 @@ function AuthenticatedApp({ navigation }) {
       <Route path="/tasks" element={<TasksPage />} />
       <Route path="/accounting" element={<Suspense fallback={<p className="notice" role="status">Loading accounting…</p>}><AccountingPage /></Suspense>} />
       <Route path="/receivables" element={<Suspense fallback={<p className="notice" role="status">Loading invoices…</p>}><ReceivablesPage /></Suspense>} />
+      <Route path="/payables" element={<Suspense fallback={<p className="notice" role="status">Loading payables…</p>}><PayablesPage /></Suspense>} />
       <Route path="/billing" element={<Suspense fallback={<p className="notice" role="status">Loading billing…</p>}><IndiaBillingPage /></Suspense>} />
       <Route path="/whatsapp-automation" element={<Suspense fallback={<p className="notice" role="status">Loading WhatsApp automation…</p>}><WhatsAppAutomationPage /></Suspense>} />
       <Route path="/social-publishing" element={<Suspense fallback={<p className="notice" role="status">Loading content calendar…</p>}><SocialPublishingPage /></Suspense>} />
