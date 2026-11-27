@@ -43,6 +43,7 @@ export { calculateIndiaBill, validateGstin } from "../accounting/india-bill-calc
 export { IndiaBillingStore } from "../accounting/india-billing-store.mjs";
 export { printableIndiaBill, inrWords } from "../accounting/printable-india-bill.mjs";
 export { WhatsAppAutomationStore } from "../communications/whatsapp-automation-store.mjs";
+export { SocialPublishingStore } from "../social/social-publishing-store.mjs";
 export { GuideService } from "../guide/guide-service.mjs";
 export { GuideActions } from "../guide/guide-actions.mjs";
 export { CapabilityRecommender } from "../guide/capability-recommender.mjs";

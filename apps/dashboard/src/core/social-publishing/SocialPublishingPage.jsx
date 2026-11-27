@@ -1,0 +1,408 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../../services/api.js";
+
+const future = () => {
+  const date = new Date(Date.now() + 24 * 60 * 60_000);
+  date.setSeconds(0, 0);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
+};
+const blank = () => ({
+  title: "",
+  goal: "awareness",
+  evidence: "",
+  keywords: "",
+  text: "",
+  destinationId: "",
+  networks: { google_business: false, facebook: false, linkedin: false },
+  publishAt: future(),
+});
+const labels = {
+  google_business: "Google Business Profile",
+  facebook: "Facebook Page",
+  instagram: "Instagram",
+  linkedin: "LinkedIn Page",
+};
+
+export function SocialPublishingPage() {
+  const [data, setData] = useState(null);
+  const [draft, setDraft] = useState(blank);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  const [scheduleTimes, setScheduleTimes] = useState({});
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      setData(await api.socialPublishing());
+    } catch (cause) {
+      setError(cause.message);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const run = async (name, operation, message) => {
+    setBusy(name);
+    setError("");
+    setNotice("");
+    try {
+      const result = await operation();
+      setNotice(message);
+      await load();
+      return result;
+    } catch (cause) {
+      setError(cause.message);
+      return null;
+    } finally {
+      setBusy("");
+    }
+  };
+  const create = async (event) => {
+    event.preventDefault();
+    const evidenceId = `owner:${crypto.randomUUID()}`;
+    const destinations = Object.entries(draft.networks)
+      .filter(([, enabled]) => enabled)
+      .map(([network]) => ({
+        network,
+        destinationId: draft.destinationId,
+        text: draft.text,
+        ctaUrl: "",
+        postType: "standard",
+      }));
+    const input = {
+      title: draft.title,
+      goal: draft.goal,
+      evidence: [
+        { source: "owner-verified", id: evidenceId, excerpt: draft.evidence },
+      ],
+      keywords: draft.keywords
+        .split(",")
+        .map((term) => term.trim())
+        .filter(Boolean)
+        .map((term) => ({ term, source: "owner research", evidenceId })),
+      imageBrief: "",
+      media: { kind: "none" },
+      destinations,
+    };
+    const result = await run(
+      "create",
+      () => api.createSocialDraft(input),
+      "Draft saved. Review its exact text and hash before approval.",
+    );
+    if (result) setDraft(blank());
+  };
+  if (!data)
+    return (
+      <div className="empty-state" role={error ? "alert" : "status"}>
+        <h2>
+          {error
+            ? "Content calendar is unavailable"
+            : "Loading content calendar…"}
+        </h2>
+        <p>{error}</p>
+      </div>
+    );
+  return (
+    <section className="billing-page">
+      <header className="page-heading">
+        <div>
+          <p className="eyebrow">Growth publishing</p>
+          <h1>Social content calendar</h1>
+          <p className="page-blurb">
+            Create evidence-backed network drafts, approve the exact immutable
+            revision, and schedule it in your business timezone.
+          </p>
+        </div>
+      </header>
+      {error ? (
+        <p className="auth-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      ) : null}
+      <section className="accounting-panel">
+        <h2>Publishing safety</h2>
+        <p className="muted">
+          The shared scheduler stays off by default. Provider execution adapters
+          must be connected and accepted before scheduled records can leave this
+          laptop.
+        </p>
+        <form
+          className="billing-setup"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(
+              "settings",
+              () => api.configureSocialPublishing(data.settings),
+              "Publishing controls saved.",
+            );
+          }}
+        >
+          <label>
+            <input
+              type="checkbox"
+              checked={data.settings.enabled}
+              onChange={(event) =>
+                setData({
+                  ...data,
+                  settings: { ...data.settings, enabled: event.target.checked },
+                })
+              }
+            />{" "}
+            Enable due-job claiming
+          </label>
+          <label>
+            Business timezone
+            <input
+              required
+              value={data.settings.timezone}
+              onChange={(event) =>
+                setData({
+                  ...data,
+                  settings: { ...data.settings, timezone: event.target.value },
+                })
+              }
+            />
+          </label>
+          <button className="btn" disabled={Boolean(busy)}>
+            Save controls
+          </button>
+        </form>
+      </section>
+      <form className="accounting-panel billing-form" onSubmit={create}>
+        <h2>Create text post draft</h2>
+        <p className="muted">
+          Instagram is intentionally unavailable for text-only posts. Image
+          upload and generated-image review are the next media-adapter step.
+        </p>
+        <div className="billing-fields">
+          <label>
+            Calendar title
+            <input
+              required
+              maxLength="200"
+              value={draft.title}
+              onChange={(event) =>
+                setDraft({ ...draft, title: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Goal
+            <input
+              required
+              maxLength="100"
+              value={draft.goal}
+              onChange={(event) =>
+                setDraft({ ...draft, goal: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Destination ID
+            <input
+              required
+              maxLength="300"
+              value={draft.destinationId}
+              placeholder="Connected Page or location ID"
+              onChange={(event) =>
+                setDraft({ ...draft, destinationId: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Publish after approval
+            <input
+              type="datetime-local"
+              required
+              value={draft.publishAt}
+              onChange={(event) =>
+                setDraft({ ...draft, publishAt: event.target.value })
+              }
+            />
+          </label>
+        </div>
+        <fieldset>
+          <legend>Destinations</legend>
+          {Object.entries(draft.networks).map(([network, enabled]) => (
+            <label key={network}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    networks: {
+                      ...draft.networks,
+                      [network]: event.target.checked,
+                    },
+                  })
+                }
+              />{" "}
+              {labels[network]}
+            </label>
+          ))}
+        </fieldset>
+        <label>
+          Verified business evidence
+          <textarea
+            required
+            rows="3"
+            maxLength="1000"
+            value={draft.evidence}
+            onChange={(event) =>
+              setDraft({ ...draft, evidence: event.target.value })
+            }
+          />
+        </label>
+        <label>
+          Research keywords (comma-separated)
+          <input
+            maxLength="1000"
+            value={draft.keywords}
+            onChange={(event) =>
+              setDraft({ ...draft, keywords: event.target.value })
+            }
+          />
+        </label>
+        <label>
+          Post text
+          <textarea
+            required
+            rows="6"
+            maxLength="3000"
+            value={draft.text}
+            onChange={(event) =>
+              setDraft({ ...draft, text: event.target.value })
+            }
+          />
+        </label>
+        <button
+          className="btn btn-primary"
+          disabled={
+            Boolean(busy) || !Object.values(draft.networks).some(Boolean)
+          }
+        >
+          Save review draft
+        </button>
+      </form>
+      <section className="accounting-panel">
+        <h2>Review and schedule</h2>
+        {!data.records.length ? (
+          <p className="muted">No calendar entries yet.</p>
+        ) : (
+          data.records
+            .slice()
+            .reverse()
+            .map((record) => {
+              const revision = record.revisions.find(
+                (item) =>
+                  item.revision ===
+                  (record.approvedRevision ?? record.currentRevision),
+              );
+              const scheduleAt = scheduleTimes[record.id] ?? draft.publishAt;
+              return (
+                <article className="card stack" key={record.id}>
+                  <div>
+                    <strong>{revision.title}</strong> · {record.status} ·
+                    revision {revision.revision}
+                  </div>
+                  <code>{record.contentHash}</code>
+                  {revision.destinations.map((item) => (
+                    <div key={item.network}>
+                      <strong>{labels[item.network]}</strong>
+                      <p style={{ whiteSpace: "pre-wrap" }}>{item.text}</p>
+                    </div>
+                  ))}
+                  {record.status === "draft" ? (
+                    <div>
+                      <button
+                        className="btn btn-primary"
+                        disabled={Boolean(busy)}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Approve this exact text, evidence, destinations and content hash?",
+                            )
+                          )
+                            run(
+                              "approve",
+                              () =>
+                                api.approveSocialDraft(record.id, {
+                                  expectedRevision: record.currentRevision,
+                                  expectedContentHash: record.contentHash,
+                                }),
+                              "Exact social revision approved.",
+                            );
+                        }}
+                      >
+                        Approve exact revision
+                      </button>{" "}
+                      <button
+                        className="btn btn-quiet"
+                        disabled={Boolean(busy)}
+                        onClick={() => {
+                          if (window.confirm("Delete this unapproved draft?"))
+                            run(
+                              "delete",
+                              () => api.deleteSocialDraft(record.id),
+                              "Draft deleted.",
+                            );
+                        }}
+                      >
+                        Delete draft
+                      </button>
+                    </div>
+                  ) : null}
+                  {record.status === "approved" ? (
+                    <div className="billing-template-bar">
+                      <input
+                        aria-label={`Schedule ${revision.title}`}
+                        type="datetime-local"
+                        value={scheduleAt}
+                        onChange={(event) =>
+                          setScheduleTimes({
+                            ...scheduleTimes,
+                            [record.id]: event.target.value,
+                          })
+                        }
+                      />
+                      <button
+                        className="btn"
+                        disabled={Boolean(busy)}
+                        onClick={() =>
+                          run(
+                            "schedule",
+                            () =>
+                              api.scheduleSocialPost(record.id, {
+                                publishAt: new Date(scheduleAt).toISOString(),
+                              }),
+                            "Approved post scheduled.",
+                          )
+                        }
+                      >
+                        Schedule exact revision
+                      </button>
+                    </div>
+                  ) : null}
+                  {record.jobs?.length ? (
+                    <p className="muted">
+                      {record.jobs
+                        .map((job) => `${labels[job.network]}: ${job.status}`)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
+                </article>
+              );
+            })
+        )}
+      </section>
+    </section>
+  );
+}

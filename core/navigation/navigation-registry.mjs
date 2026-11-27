@@ -14,6 +14,7 @@ const CORE = [
   { id: "receivables", title: "Invoices", icon: "▤", route: "/receivables" },
   { id: "billing", title: "Create Bill", icon: "₹", route: "/billing" },
   { id: "whatsapp-automation", title: "WhatsApp", icon: "◉", route: "/whatsapp-automation" },
+  { id: "social-publishing", title: "Social Calendar", icon: "◆", route: "/social-publishing" },
   { id: "pointai-guide", title: "PointAI Guide", icon: "◇", route: "/pointai-guide" },
 ];
 

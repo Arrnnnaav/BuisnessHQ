@@ -24,6 +24,7 @@ const AccountingPage = lazy(() => import("../core/accounting/AccountingPage.jsx"
 const ReceivablesPage = lazy(() => import("../core/receivables/ReceivablesPage.jsx").then((module) => ({ default: module.ReceivablesPage })));
 const IndiaBillingPage = lazy(() => import("../core/india-billing/IndiaBillingPage.jsx").then((module) => ({ default: module.IndiaBillingPage })));
 const WhatsAppAutomationPage = lazy(() => import("../core/whatsapp-automation/WhatsAppAutomationPage.jsx").then((module) => ({ default: module.WhatsAppAutomationPage })));
+const SocialPublishingPage = lazy(() => import("../core/social-publishing/SocialPublishingPage.jsx").then((module) => ({ default: module.SocialPublishingPage })));
 
 const NavigationContext = createContext(null);
 const RoutedShell = () => <AppShell navigation={useContext(NavigationContext)} badges={{}} company="BusinessOS" />;
@@ -48,6 +49,7 @@ function AuthenticatedApp({ navigation }) {
       <Route path="/receivables" element={<Suspense fallback={<p className="notice" role="status">Loading invoices…</p>}><ReceivablesPage /></Suspense>} />
       <Route path="/billing" element={<Suspense fallback={<p className="notice" role="status">Loading billing…</p>}><IndiaBillingPage /></Suspense>} />
       <Route path="/whatsapp-automation" element={<Suspense fallback={<p className="notice" role="status">Loading WhatsApp automation…</p>}><WhatsAppAutomationPage /></Suspense>} />
+      <Route path="/social-publishing" element={<Suspense fallback={<p className="notice" role="status">Loading content calendar…</p>}><SocialPublishingPage /></Suspense>} />
       <Route path="/apps" element={<RoutedApps />} />
       <Route path="/marketplace" element={<RoutedMarketplace />} />
       <Route path="/connections" element={<ConnectionsPage />} />
