@@ -24,7 +24,15 @@ await run("node_modules/vite/bin/vite.js", ["build"], resolve(root, "apps/dashbo
 const sourcesAfterBuild = desktopInputDigest(root, { includeGenerated: false });
 if (sourcesBeforeBuild.sha256 !== sourcesAfterBuild.sha256) throw new Error("Desktop release inputs changed during dashboard build; rebuild from a stable checkout");
 const before = desktopInputDigest(root);
-await run("node_modules/electron-builder/cli.js", ["--win"]);
+// Signing: a classic certificate works through electron-builder's CSC_LINK/CSC_KEY_PASSWORD.
+// Azure Artifact Signing is enabled by these variables; the Azure credentials themselves
+// stay in AZURE_TENANT_ID/AZURE_CLIENT_ID/AZURE_CLIENT_SECRET and are read by the signer.
+const azure = { publisherName: process.env.BUSINESSOS_SIGN_PUBLISHER, endpoint: process.env.AZURE_SIGNING_ENDPOINT, codeSigningAccountName: process.env.AZURE_SIGNING_ACCOUNT, certificateProfileName: process.env.AZURE_SIGNING_PROFILE };
+const azureSet = Object.values(azure).filter(Boolean).length;
+if (azureSet && azureSet !== 4) throw new Error("Azure signing needs BUSINESSOS_SIGN_PUBLISHER, AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE together");
+const signArgs = azureSet ? Object.entries(azure).map(([key, value]) => `-c.win.azureSignOptions.${key}=${value}`) : [];
+// Never publish from a build; upload the installer, its .blockmap and latest.yml to a GitHub release deliberately.
+await run("node_modules/electron-builder/cli.js", ["--win", "--publish", "never", ...signArgs]);
 const after = desktopInputDigest(root);
 if (before.sha256 !== after.sha256) throw new Error("Desktop release inputs changed during packaging; rebuild from a stable checkout");
 const gitAfterBuild = desktopGitState(root);

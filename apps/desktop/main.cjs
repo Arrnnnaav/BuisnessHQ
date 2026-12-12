@@ -67,6 +67,7 @@ if (!app.requestSingleInstanceLock()) {
           if (external) shell.openExternal(external);
         }
       });
+      require("./updater.cjs").startUpdater({ app, dialog, getWindow: () => window });
       ipcMain.handle("businessos:app-version", (event) => {
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || new URL(event.senderFrame.url).origin !== new URL(backend.url).origin) throw new Error("Version request denied");
         return app.getVersion();

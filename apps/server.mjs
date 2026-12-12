@@ -684,7 +684,7 @@ async function handleRequest(req, res) {
     }
 
     if ((url.pathname === "/api/accounting/reports" || url.pathname === "/api/accounting/reports/export") && req.method === "GET") {
-      const report = buildFinancialReports(ledger.exportData(user.id), { from: url.searchParams.get("from"), to: url.searchParams.get("to") });
+      const cashAccountIds = (url.searchParams.get("cash") ?? "").split(",").map((id) => id.trim()).filter(Boolean); const report = buildFinancialReports(ledger.exportData(user.id), { from: url.searchParams.get("from"), to: url.searchParams.get("to"), cashAccountIds });
       if (url.pathname.endsWith("/export")) {
         const type = url.searchParams.get("type"); const output = financialReportCsv(report, type);
         audit.record({ action: "accounting.report-exported", ownerId: user.id, type, from: report.from, to: report.to });

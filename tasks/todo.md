@@ -65,7 +65,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
     - Evidence: store and authenticated API suites pass inside `test:foundation` on 2026-12-13.
   - [x] Financial reports: general ledger, profit and loss, balance sheet and CSV export (`SPEC-financial-reports.md`).
     - Evidence: deterministic verified-ledger derivation, opening/period/closing natural balances, cumulative current earnings, imbalance disclosure, formula-safe CSV, authenticated owner isolation, no-mutation API acceptance and lazy-loaded report UI pass focused and full suites on 2026-11-27.
-  - [ ] Cash flow, comparative periods and budgets remain follow-on report slices.
+  - [x] Direct-method cash flow with owner-chosen cash accounts, reconciliation check and CSV.
+  - [ ] Comparative periods and budgets remain follow-on report slices.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.
 - [ ] Build contracts/client portal, communications/calendar and reputation workflows through an optional hosted companion.

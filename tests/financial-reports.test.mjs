@@ -61,3 +61,28 @@ test("rejects invalid periods and unverified ledger snapshots", () => {
   assert.throws(() => buildFinancialReports({ ...ledger, integrity: { valid: false } }, { from: "2026-01-01", to: "2026-03-31" }), /integrity/i);
   assert.throws(() => buildFinancialReports(null, { from: "2026-01-01", to: "2026-03-31" }), /initialize/i);
 });
+
+test("builds a reconciled direct-method cash flow with exact attribution", () => {
+  const extra = [
+    { id: "loan", code: "2500", name: "Bank loan", type: "liability", isActive: true },
+    { id: "equip", code: "1500", name: "Equipment", type: "asset", isActive: true },
+    { id: "bank", code: "1010", name: "HDFC Bank", type: "asset", isActive: true },
+  ];
+  const flowLedger = { ...ledger, accounts: [...accounts, ...extra], entries: [...ledger.entries,
+    entry("collect", 6, "2026-03-05", "Customer pays", [{ accountId: "bank", side: "debit", amountMinor: 50000 }, { accountId: "ar", side: "credit", amountMinor: 50000 }]),
+    entry("borrow", 7, "2026-03-06", "Loan received", [{ accountId: "bank", side: "debit", amountMinor: 30000 }, { accountId: "loan", side: "credit", amountMinor: 30000 }]),
+    entry("buy", 8, "2026-03-07", "Laptop, part on cash", [{ accountId: "equip", side: "debit", amountMinor: 25000 }, { accountId: "cash", side: "credit", amountMinor: 5000 }, { accountId: "bank", side: "credit", amountMinor: 20000 }]),
+    entry("transfer", 9, "2026-03-08", "Cash deposited", [{ accountId: "bank", side: "debit", amountMinor: 1000 }, { accountId: "cash", side: "credit", amountMinor: 1000 }]),
+  ] };
+  const flow = buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31" }).cashFlow;
+  assert.deepEqual(flow.cashAccounts.map((account) => account.id), ["cash", "bank"]); // name-matched, chart order
+  assert.equal(flow.operating.totalMinor, 40000); // +50000 collected, -10000 rent (reversed expense nets to zero)
+  assert.equal(flow.operating.items.find((row) => row.id === "expense").amountMinor, -10000);
+  assert.equal(flow.investing.totalMinor, -25000); assert.equal(flow.financing.totalMinor, 30000);
+  assert.equal(flow.openingCashMinor, 100000); assert.equal(flow.netChangeMinor, 45000); assert.equal(flow.closingCashMinor, 145000); assert.equal(flow.isReconciled, true);
+  const explicit = buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31", cashAccountIds: ["bank"] }).cashFlow;
+  assert.equal(explicit.closingCashMinor, 61000); assert.equal(explicit.isReconciled, true);
+  assert.throws(() => buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31", cashAccountIds: ["sales"] }), /asset accounts/);
+  const csv = financialReportCsv(buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31" }), "cash-flow");
+  assert.match(csv, /Net cash from financing activities,30000/); assert.match(csv, /Difference,0/);
+});
