@@ -43,7 +43,9 @@ export async function backupRuntime({ dataRoot, output, password }) {
   const files = []; let size = 0;
   const collect = async (folder) => {
     for (const name of await readdir(folder)) {
-      if (folder === root && name === ".businessos.lock") continue;
+      // Downloaded open models (the voice model) are re-downloadable and far larger than
+      // the backup limit, so they are not business data and stay out of backups.
+      if (folder === root && (name === ".businessos.lock" || name === "models")) continue;
       const path = resolve(folder, name); const stat = await lstat(path);
       if (stat.isSymbolicLink()) throw new Error("Backup refuses symbolic links");
       if (stat.isDirectory()) { await collect(path); continue; }

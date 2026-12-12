@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../../services/api.js";
 import { WebsiteConnection } from "./WebsiteConnection.jsx";
+import { FreeLocalAi } from "./FreeLocalAi.jsx";
 
 const AI_PROVIDERS = { gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", openai: "OpenAI API" };
-const AI_MODES = { private: "Local only", balanced: "Local first, cloud when unavailable", quality: "Prefer configured cloud", economical: "Prefer local, then OpenRouter", openai: "Use my OpenAI API key" };
+const AI_MODES = { private: "Local only (free, private)", balanced: "Local first, cloud key if local is down", quality: "Prefer a cloud key", economical: "Local first, then OpenRouter free models", openai: "Use my OpenAI API key" };
 
 export function ConnectionsPage() {
   const [state, setState] = useState(null);
@@ -60,11 +61,11 @@ export function ConnectionsPage() {
   if (!state) return <p className="notice" role={error ? "alert" : "status"}>{error || "Loading connections…"}</p>;
   const connected = Object.fromEntries((state.integrations ?? []).map((item) => [item.provider, item.configured]));
   return <div className="stack">
+    <FreeLocalAi aiStatus={state.aiStatus} onChanged={async () => setState(await api.state())} />
     <section className="card">
-      <h2>AI providers</h2>
-      <p className="muted">Choose where BusinessOS sends AI requests. Local only keeps prompts on your Ollama service. Cloud modes send the prompt and relevant company context to the selected provider.</p>
-      <p className="muted">To use your own OpenAI funding, create a project API key in your OpenAI API account, fund that account, save its key here, then select “Use my OpenAI API key.” API billing is separate from a ChatGPT subscription. ChatGPT account sign-in and plan sharing are not connected yet.</p>
-      <div className="list-row"><div><b>Local AI (Ollama)</b><div className="muted">{state.aiStatus?.ollama?.available ? "Service reachable" : "Service not reachable"}</div></div><span className={`tag ${state.aiStatus?.ollama?.available ? "green" : "warning"}`}>{state.aiStatus?.ollama?.available ? "Available" : "Unavailable"}</span></div>
+      <h2>Cloud AI keys (optional)</h2>
+      <p className="muted">Not needed when free local AI is ready. Add a key only if you want a larger cloud model or this computer is too slow. Cloud modes send the prompt and relevant company context to that provider, and the provider may bill you. OpenRouter and Gemini both offer free tiers.</p>
+      <p className="muted">For OpenAI, save a funded API key and choose “Use my OpenAI API key”. A ChatGPT subscription does not cover API use.</p>
       {Object.entries(AI_PROVIDERS).map(([id, label]) => <div className="list-row ai-provider-row" key={id}><div><b>{label}</b><div className="muted">Separate encrypted key; never shared with another provider.</div></div><span className={`tag ${connected[id] ? "green" : "warning"}`}>{connected[id] ? "Key saved" : "No key"}</span>{connected[id] && <button type="button" className="btn" disabled={busy} onClick={() => removeKey(id)}>Remove {label} key</button>}</div>)}
       <label className="ai-mode-control">AI routing preference<select value={state.profile.aiMode ?? "balanced"} onChange={saveMode} disabled={busy}>{Object.entries(AI_MODES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       <p className="muted">Current route: {state.modelRoute?.provider} · {state.modelRoute?.ready ? "ready" : "needs setup"}. {state.modelRoute?.fallbackProvider ? `If local AI fails, this mode may use ${AI_PROVIDERS[state.modelRoute.fallbackProvider]}.` : "No automatic cloud fallback is selected."}</p>
@@ -77,8 +78,8 @@ export function ConnectionsPage() {
       {notice && <p className="notice" role="status">{notice}</p>}
     </section>
     <section className="card stack">
-      <h2>TypeSafe Jev for lead ranking</h2>
-      <p className="muted">Jev ranks open CRM leads when you click “Rank leads” in CRM. It receives your industry, active service names, and each lead’s title and details. Contact names, email addresses and phone numbers are not sent as separate fields. Free-text lead details may contain information you entered. Jev does not write marketing copy or contact leads.</p>
+      <h2>TypeSafe Jev lead ranking (optional, paid)</h2>
+      <p className="muted">Without a key, your free local AI ranks leads with the same fit and buying-need scores. Add a key only if you prefer TypeSafe’s ranking. Jev ranks open CRM leads when you click “Rank leads” in CRM. It receives your industry, active service names, and each lead’s title and details. Contact names, email addresses and phone numbers are not sent as separate fields. Free-text lead details may contain information you entered. Jev does not write marketing copy or contact leads.</p>
       <p className="muted">Sign in at <a href="https://console.typesafe.ai/" target="_blank" rel="noreferrer">TypeSafe Console</a>, create an API key in your account, and paste it below. TypeSafe bills your account for API use; saving a key makes no request.</p>
       {connected.typesafe ? <div className="list-row"><strong>TypeSafe key saved</strong><button type="button" className="btn" disabled={busy} onClick={() => removeKey("typesafe")}>Remove key</button></div> : <form className="form-grid profile-form" onSubmit={connectJev}><label>TypeSafe API key<input type="password" autoComplete="off" value={jevKey} onChange={(event) => setJevKey(event.target.value)} required disabled={busy} /></label><button className="btn btn-primary" disabled={busy}>Save Jev key</button></form>}
     </section>

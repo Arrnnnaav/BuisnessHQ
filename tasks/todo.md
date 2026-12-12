@@ -61,7 +61,8 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
   - [x] Payables store: suppliers, immutable bills, payments, reversals, aging and restart reconciliation (`SPEC-expenses-payables.md`).
   - [x] Payables authenticated API, audit/export and overdue tasks.
   - [x] Payables desktop UI plus focused, foundation, lint, build and desktop gates.
-  - [ ] Bank statement import/reconciliation remains a separate module.
+  - [x] Bank statement CSV import and owner-confirmed reconciliation (`SPEC-bank-reconciliation.md`).
+    - Evidence: store and authenticated API suites pass inside `test:foundation` on 2026-12-13.
   - [x] Financial reports: general ledger, profit and loss, balance sheet and CSV export (`SPEC-financial-reports.md`).
     - Evidence: deterministic verified-ledger derivation, opening/period/closing natural balances, cumulative current earnings, imbalance disclosure, formula-safe CSV, authenticated owner isolation, no-mutation API acceptance and lazy-loaded report UI pass focused and full suites on 2026-11-27.
   - [ ] Cash flow, comparative periods and budgets remain follow-on report slices.

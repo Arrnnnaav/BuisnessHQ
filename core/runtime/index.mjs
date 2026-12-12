@@ -40,6 +40,7 @@ export { LedgerStore } from "../accounting/ledger-store.mjs";
 export { buildFinancialReports, financialReportCsv } from "../accounting/financial-reports.mjs";
 export { ReceivablesStore } from "../accounting/receivables-store.mjs";
 export { PayablesStore } from "../accounting/payables-store.mjs";
+export { BankReconciliationStore } from "../accounting/bank-reconciliation-store.mjs";
 export { printableInvoice } from "../accounting/printable-invoice.mjs";
 export { calculateIndiaBill, validateGstin } from "../accounting/india-bill-calculator.mjs";
 export { IndiaBillingStore } from "../accounting/india-billing-store.mjs";

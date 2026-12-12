@@ -14,6 +14,7 @@ const CORE = [
   { id: "financial-reports", title: "Reports", icon: "▧", route: "/financial-reports" },
   { id: "receivables", title: "Invoices", icon: "▤", route: "/receivables" },
   { id: "payables", title: "Bills & Expenses", icon: "▥", route: "/payables" },
+  { id: "bank-reconciliation", title: "Bank Reconciliation", icon: "⇄", route: "/bank-reconciliation" },
   { id: "billing", title: "Create Bill", icon: "₹", route: "/billing" },
   { id: "whatsapp-automation", title: "WhatsApp", icon: "◉", route: "/whatsapp-automation" },
   { id: "social-publishing", title: "Social Calendar", icon: "◆", route: "/social-publishing" },

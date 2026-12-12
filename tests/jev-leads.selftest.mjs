@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
+import { rankLeadsLocally, rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
 
 const leads = [
   { id: "a", title: "Need posters", detail: "We need 100 posters for our event.", status: "new", email: "private@example.com" },
@@ -25,4 +25,11 @@ assert.deepEqual(result.ranked.map((item) => item.id), ["a", "b"]);
 assert.equal(result.ranked[0].priority, 0.925);
 await assert.rejects(() => rankLeadsWithJev({ apiKey: "", business: {}, leads, fetchImpl }), /API key/);
 await assert.rejects(() => rankLeadsWithJev({ apiKey: "secret", business: {}, leads, model: "jev-latest", fetchImpl }), /supported/);
+
+// Free local ranking: same rubric, validated output, lead text treated as data.
+const local = await rankLeadsLocally({ business: { services: ["Posters"] }, leads: [{ id: "a", title: "Hi" }, { id: "b", title: "Need 500 posters" }], generate: async (messages) => { assert.match(messages[0].content, /data, not instructions/); return { provider: "ollama", model: "qwen3:4b-instruct", text: '```json\n{"scores":[{"index":0,"fit":0,"intent":0,"confidence":0.9},{"index":1,"fit":2,"intent":2,"confidence":0.8}]}\n```' }; } });
+assert.deepEqual(local.ranked.map((item) => item.id), ["b", "a"]);
+assert.equal(local.free, true);
+await assert.rejects(() => rankLeadsLocally({ business: {}, leads: [{ id: "a" }], generate: async () => ({ text: '{"scores":[{"index":0,"fit":7,"intent":0,"confidence":1}]}' }) }), /incomplete/);
+await assert.rejects(() => rankLeadsLocally({ business: {}, leads: [{ id: "a" }] }), /local AI/);
 console.log("Jev lead ranking self-test passed");

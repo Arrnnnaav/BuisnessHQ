@@ -48,6 +48,7 @@ async function requestText(path) {
 export const api = {
   health: () => request("/api/health"),
   authStatus: ({ signal } = {}) => request("/api/auth/status", { signal }),
+  pullAiModel: (model) => request("/api/ai/pull", { method: "POST", body: { model } }),
   connectAi: (provider, secret) => request("/api/credentials", { method: "POST", body: { provider, secret } }),
   disconnectAi: (provider) => request(`/api/credentials/${encodeURIComponent(provider)}`, { method: "DELETE" }),
   openaiAdsConnection: () => request("/api/openai-ads/connection"),
@@ -107,6 +108,14 @@ export const api = {
   receivablesAging: (asOf) => request(`/api/receivables/aging?asOf=${encodeURIComponent(asOf)}`),
   createReceivablesOverdueTasks: (asOf) => request("/api/receivables/overdue-tasks", { method: "POST", body: { asOf } }),
   printableInvoice: (invoiceId) => requestText(`/api/receivables/invoices/${encodeURIComponent(invoiceId)}/print`),
+  bankStatements: () => request("/api/bank-reconciliation/statements"),
+  importBankStatement: (input) => request("/api/bank-reconciliation/statements", { method: "POST", body: input }),
+  bankStatement: (id) => request(`/api/bank-reconciliation/statements/${encodeURIComponent(id)}`),
+  bankLineCandidates: (id, lineId) => request(`/api/bank-reconciliation/statements/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}/candidates`),
+  matchBankLine: (id, lineId, entryId) => request(`/api/bank-reconciliation/statements/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}/match`, { method: "POST", body: { entryId } }),
+  unmatchBankLine: (id, lineId) => request(`/api/bank-reconciliation/statements/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}/unmatch`, { method: "POST" }),
+  recordBankAdjustment: (id, lineId, input) => request(`/api/bank-reconciliation/statements/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}/adjustment`, { method: "POST", body: input }),
+  completeBankStatement: (id) => request(`/api/bank-reconciliation/statements/${encodeURIComponent(id)}/complete`, { method: "POST" }),
   payablesSettings: () => request("/api/payables/settings"),
   configurePayables: (input) => request("/api/payables/settings", { method: "PUT", body: input }),
   payablesSuppliers: () => request("/api/payables/suppliers"),
@@ -225,6 +234,10 @@ export const api = {
   guideSuggestions: () => request("/api/guide/suggestions"),
   guideMessage: ({ text, route }) => request("/api/guide/message", { method: "POST", body: { text, route } }),
   guideAction: (action) => request("/api/guide/action", { method: "POST", body: action }),
+  voiceModelStatus: () => request("/api/voice-model"),
+  installVoiceModel: () => request("/api/voice-model", { method: "POST" }),
+  removeVoiceModel: () => request("/api/voice-model", { method: "DELETE" }),
+  guideTranscribe: ({ audio, mimeType }) => request("/api/guide/transcribe", { method: "POST", body: { audio, mimeType } }),
   // Only labels are sent. `extractElements` never collects field values.
   pointaiMatch: ({ goal, elements, host, stepContext }) =>
     request("/api/guide/pointai/match", { method: "POST", body: { goal, elements, host, stepContext } }),

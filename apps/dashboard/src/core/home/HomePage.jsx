@@ -9,9 +9,12 @@ import { validTaskList } from "../tasks/task-list.js";
 import { useCurrentTime } from "../use-current-time.js";
 import { validBusinessTimeZone } from "../../plugins/customer-work/follow-up-date.js";
 
+// Calendar days (YYYY-MM-DD) are shown as that day; full timestamps (activity) in local time.
 const dateLabel = (value) => {
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(value));
+  const date = new Date(dateOnly ? `${value}T00:00:00Z` : value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat(undefined, dateOnly ? { day: "numeric", month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(date);
 };
 const activityLabel = (value) => String(value ?? "Activity").replace(/[._-]+/g, " ");
 const sourceLabels = { website: "Website", referral: "Referral", ads: "Ads", walk_in: "Walk-in", phone: "Phone", partner: "Partner", other: "Other", unknown: "Unknown", other_sources: "Other sources" };
@@ -80,12 +83,13 @@ export function HomePage() {
     {error && <p className="notice notice-error" role="alert">Latest refresh failed: {error} <button type="button" className="link-btn" onClick={refresh}>Try again</button></p>}
     {(leadError || bookingError || gbpError) && <p className="notice" role="status">Some workspace data could not be loaded. <button type="button" className="link-btn" disabled={loading} onClick={refresh}>Retry unavailable data</button></p>}
     {window.businessosDesktop && state.user?.recoveryCodeConfigured === false && <p className="notice">Create a recovery code before you need it. If you forget your password, the code can help you regain access. <Link to="/settings">Set up recovery in Settings</Link></p>}
-    {(setupNeeded || !crmEnabled) && <section className="card stack" aria-labelledby="home-start-title">
+    {(setupNeeded || !crmEnabled || !state.modelRoute?.ready) && <section className="card stack home-start" aria-labelledby="home-start-title">
       <div><h2 id="home-start-title">Start with your business</h2><p className="muted">Add the basics, then keep customer work and follow-ups in one place. You can do these steps without connecting an AI provider.</p></div>
       <ol>
         <li><Link to="/business-profile">Add your business details</Link> — name, location, currency and time zone. {setupNeeded ? "Needs setup." : "Basics added."}</li>
         <li><Link to={crmDestination}>{crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add CRM from the marketplace"}</Link> — record customers, leads and follow-up dates. {crmEnabled ? "CRM is enabled." : crmInstalled ? "CRM is turned off." : "CRM is not enabled yet."}</li>
         <li><Link to="/tasks">Add a task</Link> — keep track of the next thing you need to do.</li>
+        <li><Link to="/connections">Set up free AI on this computer</Link> — powers the assistant, answers, lead ranking and voice. No paid key needed. {state.modelRoute?.ready ? "AI is ready." : "Not set up yet."}</li>
         {window.businessosDesktop && <li><Link to="/settings">Set up recovery and an encrypted backup</Link> — keep the recovery code and backup password somewhere safe.</li>}
       </ol>
     </section>}

@@ -27,6 +27,29 @@ export class AiRuntime {
     const data = await response.json(); return data.embeddings ?? [];
   }
 
+  // Speech to text for the voice assistant. Local Ollama has no speech model, so this needs
+  // a connected cloud key; the caller decides whether audio may leave the computer at all.
+  async transcribe({ credentials = {}, audio, mimeType = "audio/webm", geminiModel = "gemini-3.8-flash" }) {
+    if (typeof audio !== "string" || !audio || !/^audio\/[a-z0-9.+-]+(;.*)?$/i.test(mimeType)) throw new Error("Recorded audio is required");
+    const bytes = Buffer.from(audio, "base64");
+    if (bytes.length > 2_500_000) throw new Error("Recording is too long — keep it under a minute");
+    if (credentials.openai) {
+      const form = new FormData();
+      form.append("model", "whisper-1");
+      form.append("file", new Blob([bytes], { type: mimeType }), `speech.${mimeType.includes("ogg") ? "ogg" : mimeType.includes("mp4") ? "mp4" : "webm"}`);
+      const response = await this.fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${credentials.openai}` }, body: form, signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error(`Transcription failed: ${response.status}`);
+      return { provider: "openai", text: String((await response.json()).text ?? "").trim() };
+    }
+    if (credentials.gemini) {
+      const response = await this.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": credentials.gemini }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Transcribe this speech exactly. Reply with the words only." }, { inline_data: { mime_type: mimeType.split(";")[0], data: audio } }] }] }), signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error(`Transcription failed: ${response.status}`);
+      const data = await response.json();
+      return { provider: "gemini", text: (data.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? "").join("").trim() };
+    }
+    throw new Error("Voice typing needs an OpenAI or Gemini key in AI & Connections. You can still type.");
+  }
+
   #unreachable(error) {
     const network = /fetch failed|ECONNREFUSED|ENOTFOUND|timeout|aborted/i.test(error?.message ?? "")
       || /ECONNREFUSED|ENOTFOUND/.test(error?.cause?.code ?? "");

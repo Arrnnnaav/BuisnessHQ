@@ -15,7 +15,9 @@ export const desktopInputDirectories = [
 
 const excludedDirectory = (relative) => {
   const parts = relative.split("/");
-  return parts.includes("tests") || parts.includes(".venv") || parts.includes("__pycache__") || relative.startsWith("plugins/pricing_agent/vendor/") || relative === "plugins/pricing_agent/vendor";
+  return parts.includes("tests") || parts.includes(".venv") || parts.includes("__pycache__") || relative.startsWith("plugins/pricing_agent/vendor/") || relative === "plugins/pricing_agent/vendor"
+    // Copied from node_modules by the dashboard build; the shipped copy is apps/dashboard/dist/ort.
+    || relative === "apps/dashboard/public/ort";
 };
 const sensitiveFile = (name) => {
   const lower = name.toLowerCase();

@@ -13,7 +13,7 @@ import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
 import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
 import { loadIndustryPacks } from "../core/industry-packs.mjs";
 import { AuthAttemptLimiter } from "../core/auth/attempt-limiter.mjs";
-import { AgentPlanStore, AiRuntime, AuditLog, AuthService, buildFinancialReports, buildSocialContentProposal, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, financialReportCsv, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PayablesStore, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, SocialMediaStore, SocialPublishingStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WhatsAppAutomationStore, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
+import { AgentPlanStore, AiRuntime, AuditLog, BankReconciliationStore, AuthService, buildFinancialReports, buildSocialContentProposal, CapabilityRegistry, CompanyBrainRegistry, ControlPlaneMarketplace, createAgentPlan, createXlsx, CredentialVault, ElementMatcher, EventBus, ExternalGuideSession, financialReportCsv, FIRST_PARTY_PACKAGES, FirstPartyPackageRegistry, GuideService, IndiaBillingStore, LedgerStore, listSetupPlaybooks, parseXlsx, PayablesStore, PlaybookCache, Marketplace, ModelRouter, PluginLifecycle, printableIndiaBill, printableInvoice, ReceivablesStore, SocialMediaStore, SocialPublishingStore, TaskStore, parseCatalog, payloadHash, PluginManager, PolicyEngine, PricingAgentService, SandboxConnector, SearchConsoleClient, SearchConsoleOAuth, SemanticIndexRegistry, SeoExperimentService, SeoOpportunityEngine, SeoPostPublishVerifier, SeoPrePublishValidator, setupPlaybook, TenantStore, WebsiteAuditor, WhatsAppAutomationStore, WorkflowEngine, WordPressStagingConnector, fingerprintPage } from "../core/runtime/index.mjs";
 import { MetaOAuth } from "../integrations/meta/oauth.mjs";
 import { MetaClient } from "../integrations/meta/client.mjs";
 import { MetaWebhookHandler } from "../integrations/meta/webhook.mjs";
@@ -29,7 +29,9 @@ import { SiteChangeValidator } from "../plugins/seo/validators.mjs";
 import { SiteFixService } from "../plugins/seo/site-fix-service.mjs";
 import { BusinessProfileOAuth } from "../integrations/google/business-profile/oauth.mjs";
 import { GbpAutoPost } from "../core/gbp/auto-post.mjs";
-import { rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
+import { rankLeadsLocally, rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
+import { VoiceModelStore } from "../core/ai/voice-model.mjs";
+import { LOCAL_MODEL } from "../core/ai/model-router.mjs";
 import { getReceivedEmail, receivedEmailMatchesAddress, sendCustomerReply, sendIntakeAcknowledgment } from "../integrations/email/resend-client.mjs";
 import { listWhatsAppTemplates, sendWhatsAppReply, sendWhatsAppTemplate } from "../integrations/whatsapp/cloud-client.mjs";
 import { LinkedInSocialClient, MetaSocialClient } from "../integrations/social/provider-clients.mjs";
@@ -102,6 +104,7 @@ const searchConsoleOAuth = new SearchConsoleOAuth();
 const gbpOAuth = new BusinessProfileOAuth({ clientId: process.env.GOOGLE_BUSINESS_CLIENT_ID, clientSecret: process.env.GOOGLE_BUSINESS_CLIENT_SECRET, redirectUri: process.env.BUSINESSOS_PUBLIC_ORIGIN ? new URL("/api/google-business/oauth/callback", process.env.BUSINESSOS_PUBLIC_ORIGIN).href : null });
 const metaOAuth = new MetaOAuth();
 const ai = new AiRuntime();
+const voiceModel = new VoiceModelStore({ root: resolve(dataRoot, "models", "voice") });
 const semantic = new SemanticIndexRegistry({ dataRoot: resolve(dataRoot, "tenants"), embed: (input) => ai.embed(input) });
 const auth = new AuthService({ stateFile: resolve(dataRoot, "auth.json"), singleOwner: process.env.BUSINESSOS_DESKTOP_MODE === "1" });
 const authAttempts = new AuthAttemptLimiter();
@@ -137,8 +140,18 @@ await store.load(); await Promise.all([loadAuth(), tenants.load(), vault.load(),
 const aiCredentialsFor = (ownerId) => ({ gemini: vault.get(ownerId, "gemini") ?? vault.get(ownerId, "ai"), nvidia: vault.get(ownerId, "nvidia"), openrouter: vault.get(ownerId, "openrouter"), openai: vault.get(ownerId, "openai") });
 const aiRouteFor = (ownerId, status, selection = {}) => {
   const credentials = aiCredentialsFor(ownerId);
-  const route = new ModelRouter({ configured: (provider) => provider === "ollama" ? status.ollama.available : Boolean(credentials[provider]) }).select(selection);
+  // Ollama running without the model downloaded is not ready: every call would 404.
+  const localReady = status.ollama.available && (status.ollama.models ?? []).some((model) => model.name === LOCAL_MODEL || model.name.startsWith(`${LOCAL_MODEL}:`));
+  const route = new ModelRouter({ configured: (provider) => provider === "ollama" ? localReady : Boolean(credentials[provider]) }).select(selection);
   return { route, credentials };
+};
+// One model call on the owner's own AI route (local Ollama first in the default mode),
+// audited. Undefined when no AI is ready, so callers can stay deterministic or explain.
+const generatorFor = async (user, purpose, { structured = false } = {}) => {
+  const tenant = await tenants.get(user); const status = await ai.status();
+  const { route, credentials } = aiRouteFor(user.id, status, { mode: tenant.profile.aiMode ?? "balanced", task: purpose });
+  if (!route.ready) return undefined;
+  return async (messages) => { const result = await ai.generate({ route, credentials, messages, structured }); audit.record({ action: "ai.generated", ownerId: user.id, provider: result.provider, model: result.model, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, purpose }); return result; };
 };
 for (const manifest of FIRST_PARTY_PACKAGES) if (!firstPartyPackages.list({ includeDisabled: true }).some((item) => item.type === manifest.type && item.id === manifest.id && item.version === manifest.version)) firstPartyPackages.publish(manifest);
 await firstPartyPackages.save();
@@ -164,6 +177,7 @@ const receivables = new ReceivablesStore({ stateFile: resolve(dataRoot, "receiva
 for (const owner of await receivables.load()) await receivables.reconcilePending(owner.ownerId);
 const payables = new PayablesStore({ stateFile: resolve(dataRoot, "payables.json"), ledger });
 for (const owner of await payables.load()) await payables.reconcilePending(owner.ownerId);
+const bankReconciliation = new BankReconciliationStore({ stateFile: resolve(dataRoot, "bank-reconciliation.json"), ledger }); await bankReconciliation.load();
 const indiaBilling = new IndiaBillingStore({ stateFile: resolve(dataRoot, "india-billing.json"), ledger });
 for (const owner of await indiaBilling.load()) await indiaBilling.reconcilePending(owner.ownerId);
 const whatsAppAutomation = new WhatsAppAutomationStore({ stateFile: resolve(dataRoot, "whatsapp-automation.json") });
@@ -237,7 +251,7 @@ const attribution = new AttributionService({ tenantStore: tenants, audit, eventB
 const json = (res, data, status = 200) => { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(data)); };
 const rawBody = readLimitedBody;
 const body = parseJsonBody;
-const staticTypes = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json" };
+const staticTypes = { ".wasm": "application/wasm", ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json" };
 // Serve the built SPA when it exists, otherwise the pre-SPA dashboard, so a checkout
 // that has not run `pnpm build:dashboard` still boots (spec R4).
 const spaRoot = resolve(appRoot, "apps/dashboard/dist");
@@ -285,8 +299,9 @@ async function handleRequest(req, res) {
     res.setHeader("x-content-type-options", "nosniff");
     res.setHeader("referrer-policy", "strict-origin-when-cross-origin");
     res.setHeader("x-frame-options", "DENY");
-    res.setHeader("permissions-policy", "camera=(), microphone=(), geolocation=()");
-    if (process.env.BUSINESSOS_DESKTOP_MODE === "1") res.setHeader("content-security-policy", "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'");
+    // Microphone only for BusinessOS itself (voice assistant); never for embedded content.
+    res.setHeader("permissions-policy", "camera=(), microphone=(self), geolocation=()");
+    if (process.env.BUSINESSOS_DESKTOP_MODE === "1") res.setHeader("content-security-policy", "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'");
     const url = new URL(req.url, "http://localhost");
     if (url.pathname === "/api/health") return json(res, { ok: true, developerMode, plugins: plugins.list().length, timestamp: new Date().toISOString() });
     const publicSocialMediaRoute = url.pathname.match(/^\/api\/social-media\/([a-f0-9]{64})$/);
@@ -462,7 +477,37 @@ async function handleRequest(req, res) {
     if (url.pathname.startsWith("/api/guide/external/") && url.pathname.endsWith("/observe") && req.method === "POST") return json(res, await externalGuide.observe(url.pathname.split("/")[4], { ...await body(req), tenantId: user.id }));
     if (url.pathname.startsWith("/api/guide/external/") && url.pathname.endsWith("/advance") && req.method === "POST") return json(res, await externalGuide.advance(url.pathname.split("/")[4], user.id));
     if (url.pathname.startsWith("/api/guide/external/") && url.pathname.endsWith("/complete") && req.method === "POST") return json(res, await externalGuide.complete(url.pathname.split("/")[4], user.id));
-    if (url.pathname === "/api/guide/message" && req.method === "POST") { await workspaceFor(user); const input = await body(req); return json(res, await guide.message(user.id, { text: input.text, route: input.route })); }
+    if (url.pathname === "/api/guide/message" && req.method === "POST") {
+      await workspaceFor(user); const input = await body(req);
+      // The model follows the owner's AI mode; with no AI ready the Guide stays deterministic.
+      return json(res, await guide.message(user.id, { text: input.text, route: input.route }, { generate: await generatorFor(user, "guide") }));
+    }
+    // Free offline voice: one-time model download the browser then runs locally.
+    // The voice model is one shared folder, so only the desktop owner may remove it; in
+    // server mode any tenant may install it (idempotent, pinned files) but not delete it.
+    // `cloudVoiceAllowed` tells the panel whether speech may ever leave this computer.
+    if (url.pathname === "/api/voice-model") {
+      const tenant = await tenants.get(user);
+      const canRemove = process.env.BUSINESSOS_DESKTOP_MODE === "1";
+      const status = async () => ({ ...(await voiceModel.status()), canRemove, cloudVoiceAllowed: (tenant.profile.aiMode ?? "balanced") !== "private" });
+      if (req.method === "GET") return json(res, await status());
+      if (req.method === "POST") { voiceModel.pull().then(() => audit.record({ action: "voice-model.installed", ownerId: user.id, model: voiceModel.model.id }), (error) => audit.record({ action: "voice-model.failed", ownerId: user.id, reason: error.message })); return json(res, await status(), 202); }
+      if (req.method === "DELETE") {
+        if (!canRemove) return json(res, { error: "The voice model is shared by everyone on this server. Ask the administrator to remove it." }, 403);
+        await voiceModel.remove(); audit.record({ action: "voice-model.removed", ownerId: user.id }); return json(res, await status());
+      }
+      return json(res, { error: "Unsupported voice model action" }, 405);
+    }
+    // Paid fallback for when the free local voice model is not installed.
+    // Audio leaves the computer only for a cloud provider the owner connected, and never in
+    // Private AI mode.
+    if (url.pathname === "/api/guide/transcribe" && req.method === "POST") {
+      const input = await parseJsonBody(req, 4_000_000); const tenant = await tenants.get(user);
+      if ((tenant.profile.aiMode ?? "balanced") === "private") throw new Error("Voice typing needs a cloud AI provider, and your AI mode is Private. Type instead, or change AI mode in Business Profile.");
+      const result = await ai.transcribe({ credentials: aiCredentialsFor(user.id), audio: input.audio, mimeType: input.mimeType });
+      audit.record({ action: "ai.transcribed", ownerId: user.id, provider: result.provider });
+      return json(res, { text: result.text });
+    }
     // Actions are proposals until core validates them (guide spec section 39).
     if (url.pathname === "/api/guide/action" && req.method === "POST") { await workspaceFor(user); const result = await guide.actions.execute(user.id, await body(req)); return json(res, result); }
 
@@ -581,6 +626,24 @@ async function handleRequest(req, res) {
       return json(res, { error: "Unsupported receivables invoice action" }, 405);
     }
 
+    // Bank reconciliation (SPEC-bank-reconciliation.md). Every match and adjustment is an
+    // explicit owner request; suggestions are returned, never applied.
+    if (url.pathname === "/api/bank-reconciliation/statements") {
+      if (req.method === "GET") return json(res, bankReconciliation.listStatements(user.id));
+      if (req.method === "POST") { const result = await bankReconciliation.importStatement(user.id, await parseJsonBody(req, 4_000_000)); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.statement-imported", ownerId: user.id, statementId: result.id, lines: result.lines.length }, result), 201); }
+      return json(res, { error: "Unsupported statement action" }, 405);
+    }
+    const bankStatementRoute = url.pathname.match(/^\/api\/bank-reconciliation\/statements\/([^/]+)(?:\/(complete)|\/lines\/([^/]+)\/(match|unmatch|candidates|adjustment))?$/);
+    if (bankStatementRoute) {
+      const statementId = decodeURIComponent(bankStatementRoute[1]); const lineId = bankStatementRoute[3] && decodeURIComponent(bankStatementRoute[3]); const action = bankStatementRoute[2] ?? bankStatementRoute[4];
+      if (!action && req.method === "GET") return json(res, { statement: bankReconciliation.statement(user.id, statementId), suggestions: bankReconciliation.suggestions(user.id, statementId) });
+      if (action === "candidates" && req.method === "GET") return json(res, bankReconciliation.candidates(user.id, statementId, lineId));
+      if (action === "match" && req.method === "POST") { const { entryId } = await body(req); const result = await bankReconciliation.match(user.id, statementId, lineId, entryId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-matched", ownerId: user.id, statementId, lineId, journalId: entryId }, result)); }
+      if (action === "unmatch" && req.method === "POST") { const result = await bankReconciliation.unmatch(user.id, statementId, lineId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-unmatched", ownerId: user.id, statementId, lineId }, result)); }
+      if (action === "adjustment" && req.method === "POST") { const result = await bankReconciliation.recordAdjustment(user.id, statementId, lineId, await body(req)); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.adjustment-posted", ownerId: user.id, statementId, lineId, journalId: result.entry.id }, result), 201); }
+      if (action === "complete" && req.method === "POST") { const result = await bankReconciliation.complete(user.id, statementId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.completed", ownerId: user.id, statementId, receiptDigest: result.receipt.receiptDigest, differenceMinor: result.receipt.differenceMinor }, result)); }
+      return json(res, { error: "Unsupported statement action" }, 405);
+    }
     if (url.pathname === "/api/payables/settings") {
       if (req.method === "GET") return json(res, payables.settings(user.id));
       if (req.method === "PUT") { const result = await payables.configure(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "payables.settings-configured", ownerId: user.id }, result)); }
@@ -678,7 +741,7 @@ async function handleRequest(req, res) {
       const tenant = await tenants.get(user); const brain = await brains.get(user.id);
       audit.record({ action: "workspace.export-generated", ownerId: user.id });
       return json(res, { formatVersion: 1, exportedAt: new Date().toISOString(), owner: { id: user.id, name: user.name, email: user.email },
-        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), payables: payables.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), whatsAppAutomation: whatsAppAutomation.exportData(user.id), socialPublishing: socialPublishing.exportData(user.id), socialMedia: socialMedia.list(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
+        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), payables: payables.exportData(user.id), bankReconciliation: bankReconciliation.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), whatsAppAutomation: whatsAppAutomation.exportData(user.id), socialPublishing: socialPublishing.exportData(user.id), socialMedia: socialMedia.list(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
         excluded: ["API keys and OAuth tokens", "passwords and active sessions", "website repository files and uploaded artifacts", "derived semantic embeddings", "operator data and detailed audit fields"] });
     }
     if (url.pathname === "/api/tasks" && req.method === "POST") { const input = await body(req); const task = await tasks.create(user.id, input); return json(res, auditSavedAction(audit, { action: "task.created", ownerId: user.id, taskId: task.id }, task), 201); }
@@ -864,7 +927,10 @@ async function handleRequest(req, res) {
       const tenant = await tenants.get(user);
       const leads = customerWork.list(user.id, "leads").filter((lead) => ["new", "qualified"].includes(lead.status)).slice(0, 20);
       if (!leads.length) return json(res, { error: "Add an open lead in CRM first" }, 409);
-      const result = await rankLeadsWithJev({ apiKey: vault.get(user.id, "typesafe"), model, business: { industry: tenant.profile.industry, services: tenant.catalog.filter((item) => item.active !== false).map((item) => item.name) }, leads });
+      const business = { industry: tenant.profile.industry, services: tenant.catalog.filter((item) => item.active !== false).map((item) => item.name) };
+      // TypeSafe is optional and paid; without its key the owner's own (free, local) AI ranks.
+      const apiKey = vault.get(user.id, "typesafe");
+      const result = apiKey ? await rankLeadsWithJev({ apiKey, model, business, leads }) : await rankLeadsLocally({ generate: await generatorFor(user, "lead-ranking", { structured: true }), business, leads });
       audit.record({ action: "jev.leads-ranked", ownerId: user.id, model: result.model, count: result.evaluated, inputTokens: result.inputTokens });
       return json(res, result);
     }
@@ -1330,6 +1396,13 @@ async function handleRequest(req, res) {
       return json(res, report);
     }
     if (url.pathname.startsWith("/api/")) return json(res, { error: "Not found" }, 404);
+    // Pinned, hash-checked open model weights for in-browser speech recognition.
+    const voiceFile = url.pathname.match(/^\/models\/voice\/([^/]+\/[^/]+)\/(.+)$/);
+    if (voiceFile && req.method === "GET") {
+      const content = voiceFile[1] === voiceModel.model.id ? await voiceModel.read(voiceFile[2]) : null;
+      if (!content) return json(res, { error: "Not found" }, 404);
+      res.writeHead(200, { "content-type": voiceFile[2].endsWith(".json") ? "application/json" : "application/octet-stream", "cache-control": "public, max-age=31536000, immutable" }); res.end(content); return;
+    }
     const legacy = url.pathname.startsWith("/legacy/");
     if (legacy && !developerMode) return json(res, { error: "Not found" }, 404);
     const root = legacy ? legacyRoot : webRoot;

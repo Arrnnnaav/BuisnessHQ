@@ -301,6 +301,18 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 .guide-suggestion p { margin: 0; }
 .guide-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
 .guide-input input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+.guide-message ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.guide-header-tools { display: flex; gap: 4px; align-items: center; }
+.guide-header-tools .is-on { color: var(--blue); }
+.guide-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.guide-chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 12px; cursor: pointer; color: var(--ink); }
+.guide-chip:hover, .guide-chip:focus-visible { border-color: var(--blue); color: var(--blue); }
+.guide-guardrail { margin: 0; font-size: 12px; color: var(--muted); border-left: 3px solid var(--line); padding-left: 10px; }
+.guide-owner-only { background: #fff6e8; border: 1px solid #f0d3a4; }
+.guide-listening { margin: 0; color: #b3261e; font-weight: 600; }
+.guide-mic { flex: none; padding: 0 12px; }
+.guide-mic.is-listening { background: #b3261e; color: #fff; border-color: #b3261e; animation: pointai-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .guide-mic.is-listening { animation: none; } }
 @media (max-width: 600px) { .guide-panel { right: 12px; left: 12px; width: auto; bottom: 84px; display: flex; } }
 @media (max-width: 600px) { .guide-launcher { right: 12px; bottom: 12px; } }
 
@@ -695,4 +707,62 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn:hover, button.primary:hover { transform: none; }
+}
+
+/* Free local AI setup — a three-step rail. A finished step turns green so the owner can
+   see at a glance how close they are to running everything free on this computer. */
+.local-ai { border-color: #bcd6c8; }
+.local-ai-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.local-ai-head h2 { margin: 0; }
+.local-ai-head p { margin: 6px 0 0; max-width: 60ch; }
+.local-steps { list-style: none; margin: 20px 0 0; padding: 0; display: grid; }
+.local-step { position: relative; display: grid; grid-template-columns: 28px 1fr auto; gap: 14px; align-items: start; padding: 0 0 18px; }
+.local-step:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: var(--line); }
+.local-step.is-done:not(:last-child)::before { background: var(--green); }
+.local-step-mark { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); background: var(--paper); display: grid; place-items: center; font-size: 14px; font-weight: 700; color: #fff; }
+.local-step.is-done .local-step-mark { background: var(--green); border-color: var(--green); }
+.local-step-body { padding-top: 3px; max-width: 62ch; }
+.local-step-body b { display: block; }
+.local-step-action { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.local-progress { display: block; width: 100%; max-width: 320px; margin-top: 8px; accent-color: var(--green); }
+@media (max-width: 700px) {
+  .local-step { grid-template-columns: 28px 1fr; }
+  .local-step-action { grid-column: 2; justify-content: flex-start; }
+}
+
+/* Onboarding checklist links match the rest of Home instead of browser defaults. */
+.home-start ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.home-start ol a { color: var(--blue); font-weight: 600; text-decoration: none; }
+.home-start ol a:hover, .home-start ol a:focus-visible { text-decoration: underline; }
+
+/* Bank reconciliation: one row per statement line; matched rows recede so the eye lands
+   on what is left to do. Money in and out are told apart by sign and color, never color alone. */
+.bankrec-lines { display: grid; margin-top: 14px; border-top: 1px solid var(--line); }
+.bankrec-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 44%); gap: 8px 20px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.bankrec-line.is-matched .bankrec-line-main { opacity: .62; }
+.bankrec-line-main { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 14px; align-items: baseline; }
+.bankrec-date { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.bankrec-desc { min-width: 0; overflow-wrap: break-word; }
+.bankrec-line-main strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bankrec-in { color: var(--green); }
+.bankrec-out { color: var(--ink); }
+.bankrec-action { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.bankrec-suggestion { flex: 1 1 100%; font-size: 13px; color: var(--muted); text-align: right; }
+.bankrec-pick { grid-column: 1 / -1; justify-content: flex-start; background: var(--bg); border-radius: 10px; padding: 12px; }
+.bankrec-pick ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: 100%; }
+.bankrec-pick li { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.bankrec-pick label { display: grid; gap: 4px; font-size: 13px; }
+.bankrec-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bankrec-receipt { margin-top: 14px; border: 1px solid #bcd6c8; background: #f3faf6; border-radius: 12px; padding: 14px 16px; }
+.bankrec-receipt.has-difference { border-color: #ecd3a8; background: #fdf8ee; }
+.bankrec-receipt p { margin: 0 0 8px; }
+.bankrec-receipt dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0 0 8px; }
+.bankrec-receipt dt { font-size: 12px; color: var(--muted); }
+.bankrec-receipt dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .bankrec-line { grid-template-columns: 1fr; }
+  .bankrec-suggestion { text-align: left; }
+  .bankrec-line-main { grid-template-columns: 1fr auto; }
+  .bankrec-date { grid-column: 1 / -1; }
+  .bankrec-action { justify-content: flex-start; }
 }

@@ -47,6 +47,8 @@ try {
   try { await assert.rejects(backupRuntime({ dataRoot: source, output, password }), /already in use/); }
   finally { release(); }
   await assert.rejects(readFile(output), { code: "ENOENT" });
+  // A downloaded voice model is re-downloadable, larger than the backup limit, and skipped.
+  await mkdir(join(source, "models", "voice"), { recursive: true }); await writeFile(join(source, "models", "voice", "weights.onnx"), Buffer.alloc(70 * 1024 * 1024));
   const backed = await backupRuntime({ dataRoot: source, output, password });
   assert.equal(backed.files, 8);
   const encrypted = await readFile(output); assert.equal(encrypted.includes(Buffer.from("synthetic-secret")), false);

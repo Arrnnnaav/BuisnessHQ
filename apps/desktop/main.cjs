@@ -41,7 +41,10 @@ if (!app.requestSingleInstanceLock()) {
         }
       };
       await startBackend();
-      session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      // Deny everything except microphone audio for BusinessOS's own pages (voice assistant).
+      const ownMicrophone = (permission, origin, mediaTypes = ["audio"]) => permission === "media" && mediaTypes.length > 0 && mediaTypes.every((type) => type === "audio") && origin === new URL(backend.url).origin;
+      const originOf = (value) => { try { return new URL(value).origin; } catch { return ""; } };
+      session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details = {}) => callback(ownMicrophone(permission, originOf(details.requestingUrl), details.mediaTypes)));
       window = new BrowserWindow({
         width: 1440, height: 900, minWidth: 900, minHeight: 640, show: false,
         title: "BusinessOS", backgroundColor: "#f6f4ef",

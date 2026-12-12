@@ -58,4 +58,13 @@ assert.equal(openaiCalls[0].url, "https://api.openai.com/v1/responses");
 assert.equal(openaiCalls[0].options.headers.authorization, "Bearer synthetic-owner-key");
 assert.deepEqual(JSON.parse(openaiCalls[0].options.body), { model: "gpt-5.4-mini", input: [{ role: "system", content: "Return JSON" }, { role: "user", content: "Hello" }], store: false, text: { format: { type: "json_object" } } });
 await assert.rejects(new AiRuntime({ fetchImpl: async () => new Response(JSON.stringify({ status: "incomplete", output: [] }), { status: 200 }) }).generate({ route: ownKeyRoute, credentials: { openai: "synthetic-owner-key" }, messages: [] }), /no completed text/);
+// Voice transcription: needs a cloud key, rejects non-audio, and sends audio only to OpenAI/Gemini.
+const voiceAudio = Buffer.from("fake-audio").toString("base64");
+await assert.rejects(() => new AiRuntime({ fetchImpl: async () => { throw new Error("must not call"); } }).transcribe({ credentials: {}, audio: voiceAudio }), /OpenAI or Gemini key/);
+await assert.rejects(() => new AiRuntime().transcribe({ credentials: { openai: "k" }, audio: voiceAudio, mimeType: "text/html" }), /Recorded audio/);
+let voiceCall;
+const heard = await new AiRuntime({ fetchImpl: async (url, init) => { voiceCall = { url, init }; return new Response(JSON.stringify({ text: " open invoices " })); } }).transcribe({ credentials: { openai: "k" }, audio: voiceAudio });
+assert.equal(heard.text, "open invoices");
+assert.equal(voiceCall.url, "https://api.openai.com/v1/audio/transcriptions");
+assert.ok(voiceCall.init.body instanceof FormData);
 console.log("AI runtime self-test passed");

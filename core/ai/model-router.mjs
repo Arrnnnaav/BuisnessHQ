@@ -5,7 +5,7 @@ const PROFILES = {
   economical: { preferred: ["ollama", "openrouter", "nvidia", "gemini"], fallback: [] },
   openai: { preferred: ["openai"], fallback: [] },
 };
-const LOCAL_MODEL = "qwen3:4b-instruct";
+export const LOCAL_MODEL = "qwen3:4b-instruct";
 
 export class ModelRouter {
   constructor({ configured = () => false, cloudModel = "gemini-3.8-flash", nvidiaModel = "nvidia/nemotron-3-ultra", openrouterModel = "meta-llama/llama-3.1-8b-instruct:free", openaiModel = "gpt-5.4-mini" } = {}) {
