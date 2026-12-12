@@ -27,11 +27,14 @@ const changeClass = ({ current, previous }) => current > previous ? "home-delta-
 const shortDay = (value) => new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 const recordsAvailable = (value) => Array.isArray(value) && value.every((item) => item && typeof item === "object" && !Array.isArray(item));
 
-export function HomePage() {
+export function HomePage({ navigation } = {}) {
   const now = useCurrentTime();
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [stepBusy, setStepBusy] = useState(false);
+  const [stepError, setStepError] = useState("");
+  const [firstTask, setFirstTask] = useState("");
 
   const refresh = async () => {
     setLoading(true);
@@ -74,6 +77,29 @@ export function HomePage() {
   const facts = (state.brain ?? []).filter((item) => item.status === "verified").length;
   const activity = (state.audit ?? []).slice(-4).reverse();
   const setupNeeded = !state.profile?.businessName || !state.profile?.industry || !state.profile?.country || !state.profile?.currency || !state.profile?.timezone;
+  const desktop = Boolean(window.businessosDesktop);
+  // Short checklist with the first step already ticked: owners start with visible progress
+  // and always see exactly one next step. Link names stay stable for e2e tests.
+  const steps = [
+    { key: "account", label: "Create your workspace", to: "/settings", done: true, doneText: "Done. Your data stays on this computer." },
+    { key: "profile", label: "Add your business details", to: "/business-profile", done: !setupNeeded, hint: "Name, location, currency and time zone.", doneText: "Basics added.", cta: "Add details" },
+    { key: "crm", label: crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add CRM from the marketplace", to: crmDestination, done: crmEnabled, hint: "Keep customers, leads and follow-up dates in one place. Works on this computer; public booking forms need a hosted service.", doneText: "CRM is on.", cta: crmInstalled ? "Turn on CRM" : "Add CRM", run: () => crmInstalled ? api.enable("crm") : api.install("crm") },
+    { key: "task", label: "Add a task", to: "/tasks", done: tasks.length > 0, hint: "Write down the next thing you need to do.", doneText: "Your task list has started.", cta: "Add a task" },
+    { key: "ai", label: "Set up free AI on this computer", to: "/connections", done: Boolean(state.modelRoute?.ready), hint: "Powers the assistant, lead ranking and voice. No paid key needed.", doneText: "AI is ready.", cta: "Set up AI" },
+  ];
+  // Steps that can finish in place (adding CRM) do so here instead of sending the owner
+  // off to find the right card in the marketplace.
+  const runStep = async (step) => {
+    setStepBusy(true); setStepError("");
+    try { await step.run(); await Promise.all([refresh(), navigation?.reload?.()]); }
+    catch (cause) { setStepError(`${step.cta} did not finish: ${cause.message}`); }
+    finally { setStepBusy(false); }
+  };
+  const doneCount = steps.filter((step) => step.done).length;
+  const nextStep = steps.find((step) => !step.done);
+  const setupDone = !nextStep;
+  // Charts and workflow cards stay hidden until there is something to show in them.
+  const showInsights = crmEnabled || gbpEnabled || tasks.length > 0 || approvals > 0 || (state.workflows ?? []).length > 0;
   const metrics = homeMetrics(leads ?? [], tasks, now, state.profile.timezone);
   const periodLabel = `${dateLabel(metrics.period.current[0])}–${dateLabel(metrics.period.current[1])} vs ${dateLabel(metrics.period.previous[0])}–${dateLabel(metrics.period.previous[1])}`;
   const chartMax = Math.max(1, ...metrics.days.flatMap((day) => [day.current, day.previous]));
@@ -82,19 +108,29 @@ export function HomePage() {
   return <div className="home-dashboard">
     {error && <p className="notice notice-error" role="alert">Latest refresh failed: {error} <button type="button" className="link-btn" onClick={refresh}>Try again</button></p>}
     {(leadError || bookingError || gbpError) && <p className="notice" role="status">Some workspace data could not be loaded. <button type="button" className="link-btn" disabled={loading} onClick={refresh}>Retry unavailable data</button></p>}
-    {window.businessosDesktop && state.user?.recoveryCodeConfigured === false && <p className="notice">Create a recovery code before you need it. If you forget your password, the code can help you regain access. <Link to="/settings">Set up recovery in Settings</Link></p>}
-    {(setupNeeded || !crmEnabled || !state.modelRoute?.ready) && <section className="card stack home-start" aria-labelledby="home-start-title">
-      <div><h2 id="home-start-title">Start with your business</h2><p className="muted">Add the basics, then keep customer work and follow-ups in one place. You can do these steps without connecting an AI provider.</p></div>
-      <ol>
-        <li><Link to="/business-profile">Add your business details</Link> — name, location, currency and time zone. {setupNeeded ? "Needs setup." : "Basics added."}</li>
-        <li><Link to={crmDestination}>{crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add CRM from the marketplace"}</Link> — record customers, leads and follow-up dates. {crmEnabled ? "CRM is enabled." : crmInstalled ? "CRM is turned off." : "CRM is not enabled yet."}</li>
-        <li><Link to="/tasks">Add a task</Link> — keep track of the next thing you need to do.</li>
-        <li><Link to="/connections">Set up free AI on this computer</Link> — powers the assistant, answers, lead ranking and voice. No paid key needed. {state.modelRoute?.ready ? "AI is ready." : "Not set up yet."}</li>
-        {window.businessosDesktop && <li><Link to="/settings">Set up recovery and an encrypted backup</Link> — keep the recovery code and backup password somewhere safe.</li>}
+    {desktop && state.user?.recoveryCodeConfigured === false && <p className="notice">Create a recovery code before you need it. If you forget your password, the code can help you regain access. <Link to="/settings">Set up recovery in Settings</Link></p>}
+    {!setupDone && <section className="card home-start" aria-labelledby="home-start-title">
+      <div className="home-start-head">
+        <div><h2 id="home-start-title">Start with your business</h2><p className="muted">A few short steps, about five minutes. You can do them without connecting an AI provider.</p></div>
+        <div className="home-start-progress" role="img" aria-label={`${doneCount} of ${steps.length} steps done`}><strong>{doneCount} of {steps.length}</strong><span className="home-start-track"><span style={{ width: `${doneCount / steps.length * 100}%` }} /></span></div>
+      </div>
+      <ol className="home-steps">
+        {steps.map((step) => <li key={step.key} className={step.done ? "is-done" : step === nextStep ? "is-next" : ""}>
+          <span className="home-step-mark" aria-hidden="true">{step.done ? "✓" : ""}</span>
+          <div><Link to={step.to}>{step.label}</Link><small>{step.done ? step.doneText : step.hint}</small></div>
+          {step === nextStep && step.key === "task" ? <form className="home-step-inline" onSubmit={(event) => { event.preventDefault(); if (firstTask.trim()) runStep({ cta: "Add task", run: () => api.createTask({ title: firstTask.trim() }).then(() => setFirstTask("")) }); }}>
+            <input aria-label="First task" placeholder="e.g. Call back Mehta about the quote" maxLength="200" value={firstTask} onChange={(event) => setFirstTask(event.target.value)} disabled={stepBusy} />
+            <button className="btn btn-primary" disabled={stepBusy || !firstTask.trim()}>{stepBusy ? "Adding…" : "Add task"}</button>
+          </form> : step === nextStep && (step.run
+            ? <button type="button" className="btn btn-primary home-step-go" disabled={stepBusy} onClick={() => runStep(step)}>{stepBusy ? "Working…" : step.cta}</button>
+            : <Link className="btn btn-primary home-step-go" to={step.to} tabIndex="-1" aria-hidden="true">{step.cta}</Link>)}
+        </li>)}
       </ol>
+      {stepError && <p className="auth-error" role="alert">{stepError}</p>}
     </section>}
-    <div className="home-intro"><p className="home-summary">{approvals ? `${approvals} decision${approvals === 1 ? "" : "s"} waiting for your review.` : "No decisions are waiting for you."} {pendingBookings.length ? `${pendingBookings.length} booking request${pendingBookings.length === 1 ? "" : "s"} to confirm.` : ""} {openTasks.length ? `${openTasks.length} open task${openTasks.length === 1 ? "" : "s"} on your list.` : "Your task list is clear."}</p><span>{periodLabel}</span></div>
+    <div className="home-intro"><p className="home-summary">{approvals ? `${approvals} decision${approvals === 1 ? "" : "s"} waiting for your review.` : "No decisions are waiting for you."} {pendingBookings.length ? `${pendingBookings.length} booking request${pendingBookings.length === 1 ? "" : "s"} to confirm.` : ""} {openTasks.length ? `${openTasks.length} open task${openTasks.length === 1 ? "" : "s"} on your list.` : "Your task list is clear."}</p>{showInsights && <span>{periodLabel}</span>}</div>
 
+    {showInsights && <>
     <div className="home-kpis" aria-label="Business snapshot">
       <Link className="home-kpi" to={crmDestination}><span>Leads added</span><strong>{leads ? metrics.leads.current : "—"}</strong><small className={leads ? changeClass(metrics.leads) : ""}>{leads ? changeLabel(metrics.leads) : crmEnabled ? "Data unavailable" : crmInstalled ? "CRM turned off" : "Enable CRM to track"}</small></Link>
       <Link className="home-kpi" to="/tasks"><span>Tasks completed</span><strong>{metrics.completed.current}</strong><small className={changeClass(metrics.completed)}>{changeLabel(metrics.completed)}</small></Link>
@@ -123,15 +159,17 @@ export function HomePage() {
       </article>)}</div>
     </section>
 
+    </>}
+
     <div className="home-workspace">
       <div className="home-primary">
         {bookingError && <p className="notice notice-error" role="alert">Booking requests unavailable: {bookingError}</p>}
         {pendingBookings.length > 0 && <section className="home-review" aria-labelledby="home-bookings-title"><div className="home-section-head"><div><p className="home-section-label">Customer requests</p><h2 id="home-bookings-title">Bookings to confirm <span>{pendingBookings.length}</span></h2></div><Link to="/apps/crm?view=appointments">Open requests</Link></div><ul className="home-review-list">{pendingBookings.slice(0, 3).map((record) => <li key={record.id}><Link to="/apps/crm?view=appointments"><span><strong>{record.title} · {record.booking.name}</strong><small>{new Date(record.startAt).toLocaleString(undefined, { timeZone: state.profile.timezone || undefined })} · Contact customer to confirm</small></span><span className="home-row-action">Review</span></Link></li>)}</ul></section>}
-        <section className="home-review" aria-labelledby="home-review-title">
+        {(setupDone || approvals > 0) && <section className="home-review" aria-labelledby="home-review-title">
           <div className="home-section-head"><div><p className="home-section-label">Decisions</p><h2 id="home-review-title">Needs your review <span>{approvals}</span></h2></div><Link to="/needs-you">Open review queue</Link></div>
           {waiting.length ? <ul className="home-review-list">{waiting.slice(0, 3).map((item) => <li key={item.id}><Link to="/needs-you"><span><strong>{item.expectedEffect ?? item.type ?? "Decision needs review"}</strong><small>{item.externalEffect ? "External action requires approval" : "Waiting for your decision"}</small></span><span className="home-row-action">Review</span></Link></li>)}</ul>
             : <div className="home-clear"><strong>All clear</strong><p>New proposals will wait here until you review them.</p></div>}
-        </section>
+        </section>}
 
         <section className="home-tasks" aria-labelledby="home-tasks-title">
           <div className="home-section-head"><div><p className="home-section-label">Your work</p><h2 id="home-tasks-title">Next on your list</h2></div><Link to="/tasks">View all tasks</Link></div>
@@ -142,12 +180,12 @@ export function HomePage() {
       </div>
 
       <div className="home-rail">
-        <section className="home-health" aria-labelledby="home-health-title">
+        {setupDone && <section className="home-health" aria-labelledby="home-health-title">
           <div className="home-section-head"><div><p className="home-section-label">Foundation</p><h2 id="home-health-title">Business health</h2></div></div>
           <Link to="/business-profile"><span>Business profile</span><strong>{setupNeeded ? "Finish setup" : "Basics added"}</strong></Link>
           <Link to="/company-brain"><span>Verified knowledge</span><strong>{facts} fact{facts === 1 ? "" : "s"}</strong></Link>
           <Link to="/connections"><span>AI connection</span><strong>{state.modelRoute?.ready ? "Ready" : "Needs setup"}</strong></Link>
-        </section>
+        </section>}
 
         <section className="home-activity" aria-labelledby="home-activity-title">
           <div className="home-section-head"><div><p className="home-section-label">Record</p><h2 id="home-activity-title">Recent activity</h2></div><Link to="/activity">View all</Link></div>
