@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
 export const desktopInputFiles = [
@@ -55,8 +55,10 @@ export function desktopGitState(root = resolve(".")) {
   const base = resolve(root);
   const run = (args) => execFileSync("git", args, { cwd: base, encoding: "utf8", timeout: 15000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, stdio: ["ignore", "pipe", "pipe"] });
   try {
-    const top = resolve(run(["rev-parse", "--show-toplevel"]).trim());
-    if ((process.platform === "win32" ? top.toLowerCase() : top) !== (process.platform === "win32" ? base.toLowerCase() : base)) return null;
+    // Compare real paths: Windows temp folders can be 8.3 short names (RUNNER~1) while git
+    // reports the long name, and either side may go through a junction or symlink.
+    const same = (path) => { const real = realpathSync.native(path); return process.platform === "win32" ? real.toLowerCase() : real; };
+    if (same(run(["rev-parse", "--show-toplevel"]).trim()) !== same(base)) return null;
     const commit = run(["rev-parse", "--verify", "HEAD"]).trim();
     if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(commit)) return null;
     const clean = !run(["status", "--porcelain=v1", "--untracked-files=normal"]).trim();
