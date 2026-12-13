@@ -53,7 +53,13 @@ h3 { font-weight: 600; }
 
 /* Section headers are the point of the redesign: core work, installed apps, and
    platform management stop being one undifferentiated list (plan section 40). */
-.nav-section + .nav-section { margin-top: 24px; }
+.nav-section + .nav-section { margin-top: 16px; }
+.nav-fold { display: flex; width: 100%; align-items: center; justify-content: space-between; background: none; border: 0; cursor: pointer; font: inherit; font-size: 11px; font-weight: 650; color: #627780; min-height: 28px; border-radius: 8px; }
+.nav-fold:hover:not(:disabled) { background: #e1eaee; color: var(--ink); }
+.nav-fold:disabled { cursor: default; }
+.nav-fold:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.nav-section-folded .nav-group-items { display: none; }
+.nav-section-folded + .nav-section { margin-top: 6px; }
 
 .nav-section-label {
   color: #627780;
@@ -69,8 +75,8 @@ h3 { font-weight: 600; }
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 42px;
-  padding: 10px 12px;
+  min-height: 38px;
+  padding: 8px 12px;
   border-radius: 10px;
   color: #405861;
   text-decoration: none;
@@ -150,9 +156,19 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .page-heading .eyebrow { margin-bottom: 6px; }
 .task-form { margin-bottom: 18px; }
 .form-grid { display: grid; grid-template-columns: 1.4fr 160px 1.2fr auto; gap: 10px; }
-.profile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.profile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .profile-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 .profile-form label input { color: var(--ink); font-size: 14px; }
+.profile-form small { font-size: 12px; }
+.profile-field { display: grid; gap: 6px; }
+.profile-form-wrap { padding: 24px 26px; }
+.profile-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 18px; min-width: 0; }
+.profile-fieldset h2 { margin: 0; }
+.profile-fieldset > div > p { margin: 4px 0 0; }
+.profile-more { border-top: 1px solid var(--line); padding-top: 14px; }
+.profile-more summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.profile-more summary .muted { font-weight: 400; font-size: 13px; }
+.profile-more[open] summary { margin-bottom: 14px; }
 .brain-form { grid-template-columns: 1fr 2fr auto; }
 .brain-fields { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .brain-value { white-space: pre-wrap; }
@@ -196,6 +212,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 @media (max-width: 900px) {
   .sidebar { width: 76px; }
   .sidebar .brand div, .nav-title, .nav-section-label, .nav-flag, .sidebar-footer { display: none; }
+  .nav-section-folded .nav-group-items { display: block; }
   main { padding: 30px 28px; }
   .plugin-header, .danger-row { flex-direction: column; align-items: flex-start; }
   .form-grid { grid-template-columns: 1fr 1fr; }
@@ -208,6 +225,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   .sidebar .brand { display: none; }
   .sidebar nav { display: flex; gap: 8px; overflow-x: auto; }
   .sidebar .nav-section { display: flex; flex: none; margin: 0; }
+  .sidebar .nav-group-items, .nav-section-folded .nav-group-items { display: flex; }
   .sidebar .nav-title { display: inline; }
   .sidebar .nav-item { min-height: 44px; }
   main { width: 100%; min-width: 0; padding: 24px 18px; }
@@ -733,9 +751,38 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 }
 
 /* Onboarding checklist links match the rest of Home instead of browser defaults. */
-.home-start ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
-.home-start ol a { color: var(--blue); font-weight: 600; text-decoration: none; }
-.home-start ol a:hover, .home-start ol a:focus-visible { text-decoration: underline; }
+/* First-run checklist: one row per step, the next step carries the only primary button. */
+.home-start { display: grid; gap: 18px; padding: 24px 26px; }
+.home-start-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.home-start-head p { margin: 4px 0 0; }
+.home-start-progress { display: grid; gap: 6px; min-width: 150px; text-align: right; font-size: 13px; color: var(--muted); }
+.home-start-progress strong { color: var(--ink); font-size: 15px; }
+.home-start-track { display: block; height: 6px; border-radius: 99px; background: #e3ebef; overflow: hidden; }
+.home-start-track span { display: block; height: 100%; background: var(--green); border-radius: inherit; transition: width 300ms ease; }
+.home-steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.home-steps li { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.home-steps li div { display: grid; gap: 2px; min-width: 0; }
+.home-steps small { color: var(--muted); font-size: 13px; }
+.home-steps a:not(.btn) { color: var(--ink); font-weight: 600; text-decoration: none; }
+.home-steps a:not(.btn):hover, .home-steps a:not(.btn):focus-visible { color: var(--blue); text-decoration: underline; }
+.home-step-mark { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #b9c9d0; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; }
+.home-steps li.is-done .home-step-mark { background: var(--green); border-color: var(--green); }
+.home-steps li.is-done a:not(.btn) { color: var(--muted); font-weight: 500; }
+.home-steps li.is-next { background: #eef6f8; margin: 0 -14px; padding: 14px; border-radius: 12px; border-top-color: transparent; }
+.home-steps li.is-next + li { border-top-color: transparent; }
+.home-steps li.is-next .home-step-mark { border-color: var(--blue); }
+.home-step-go { white-space: nowrap; }
+.home-step-inline { display: flex; gap: 8px; }
+.home-step-inline input { width: min(300px, 32vw); }
+.home-step-inline .btn { white-space: nowrap; }
+@media (max-width: 600px) {
+  .home-start-head { flex-direction: column; }
+  .home-start-progress { text-align: left; width: 100%; }
+  .home-steps li { grid-template-columns: 28px 1fr; }
+  .home-step-go, .home-step-inline { grid-column: 2; justify-self: start; }
+  .home-step-inline input { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .home-start-track span { transition: none; } }
 
 /* Bank reconciliation: one row per statement line; matched rows recede so the eye lands
    on what is left to do. Money in and out are told apart by sign and color, never color alone. */

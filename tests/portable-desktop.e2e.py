@@ -110,7 +110,7 @@ try:
         page.get_by_label("Industry", exact=True).fill("Professional services")
         page.get_by_label("Country", exact=True).fill("India")
         page.get_by_label("Business time zone").fill("Asia/Kolkata")
-        page.get_by_label("Business currency (ISO code)").fill("INR")
+        page.get_by_label("Business currency").fill("INR")
         page.get_by_role("button", name="Save profile").click()
         page.get_by_text("Profile saved").wait_for()
         page.get_by_role("link", name="Tasks", exact=True).click()
@@ -136,7 +136,14 @@ try:
         page.get_by_label("Quantity 1").fill("1")
         page.get_by_label("Unit price 1").fill("2500")
         page.get_by_role("button", name="Save", exact=True).click()
-        page.locator("article", has=page.get_by_role("heading", name="Portable Quote")).wait_for()
+        try:
+            page.locator("article", has=page.get_by_role("heading", name="Portable Quote")).wait_for()
+        except Exception:
+            # CI-only failure so far: print what the page shows so the cause is in the log.
+            print("Quote diagnostic URL:", page.url, flush=True)
+            print("Quote diagnostic alerts:", page.locator("[role=alert]").all_inner_texts(), flush=True)
+            print("Quote diagnostic headings:", page.get_by_role("heading").all_inner_texts()[:20], flush=True)
+            raise
         assert (profile / "data" / "auth.json").is_file(), "portable app must keep its workspace in the isolated user profile"
         stop(process, browser, page)
 

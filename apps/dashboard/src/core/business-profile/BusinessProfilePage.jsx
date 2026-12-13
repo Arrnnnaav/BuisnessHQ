@@ -2,9 +2,22 @@ import { useEffect, useState } from "react";
 import { api } from "../../services/api.js";
 import { useUnsavedGuard } from "../../hooks/useUnsavedGuard.js";
 
-const fields = [["businessName", "Business name"], ["legalName", "Legal business name"], ["industry", "Industry"], ["website", "Website"], ["description", "What does the company do?"], ["email", "Business email"], ["phone", "Phone"], ["address", "Street address"], ["city", "City"], ["state", "State / province"], ["postalCode", "Postal code"], ["country", "Country"]];
+const basicFields = [["businessName", "Business name"], ["industry", "Industry"], ["country", "Country"]];
+const detailFields = [["legalName", "Legal business name"], ["website", "Website"], ["description", "What does the company do?"], ["email", "Business email"], ["phone", "Phone"], ["address", "Street address"], ["city", "City"], ["state", "State / province"], ["postalCode", "Postal code"]];
+const fields = [...basicFields, ...detailFields];
 const quoteSellerFields = new Set(["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"]);
 const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+// Fill empty basics from this computer's settings so most owners only type a name and an
+// industry. Suggestions sit in the form until the owner saves; nothing is saved silently.
+const EURO = new Set(["AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK"]);
+const CURRENCY = { IN: "INR", US: "USD", GB: "GBP", CA: "CAD", AU: "AUD", NZ: "NZD", SG: "SGD", AE: "AED", JP: "JPY", ZA: "ZAR", MY: "MYR", PK: "PKR", BD: "BDT", LK: "LKR", NP: "NPR", SA: "SAR", CH: "CHF" };
+// The clock's time zone says where the computer is more reliably than the display
+// language (many Indian PCs run en-US), so it wins; the language is the fallback.
+const ZONE_REGION = { "Asia/Kolkata": "IN", "Asia/Calcutta": "IN", "Asia/Dubai": "AE", "Asia/Singapore": "SG", "Europe/London": "GB", "Asia/Tokyo": "JP", "Asia/Karachi": "PK", "Asia/Dhaka": "BD", "Asia/Colombo": "LK", "Asia/Kathmandu": "NP", "Asia/Katmandu": "NP", "Africa/Johannesburg": "ZA", "Asia/Kuala_Lumpur": "MY", "Asia/Riyadh": "SA", "Pacific/Auckland": "NZ", "America/Toronto": "CA", "America/Vancouver": "CA", "Europe/Zurich": "CH" };
+const deviceRegion = (() => { try { return ZONE_REGION[deviceTimezone] ?? (deviceTimezone.startsWith("Australia/") ? "AU" : new Intl.Locale(navigator.language).maximize().region ?? ""); } catch { return ""; } })();
+const deviceCountry = (() => { try { return deviceRegion ? new Intl.DisplayNames([navigator.language], { type: "region" }).of(deviceRegion) ?? "" : ""; } catch { return ""; } })();
+const deviceCurrency = EURO.has(deviceRegion) ? "EUR" : CURRENCY[deviceRegion] ?? "";
+const withSuggestions = (profile) => ({ ...profile, country: profile.country || deviceCountry, currency: profile.currency || deviceCurrency, timezone: profile.timezone || deviceTimezone });
 const validProfile = (value) => value && typeof value === "object" && !Array.isArray(value) && typeof value.ownerId === "string" && typeof value.businessName === "string" && Array.isArray(value.serviceAreas) && Array.isArray(value.goals);
 const validPacks = (value) => Array.isArray(value) && value.every((pack) => typeof pack?.id === "string" && typeof pack.name === "string" && Array.isArray(pack.checklist) && pack.checklist.every((item) => typeof item === "string") && Array.isArray(pack.templates) && pack.templates.every((item) => typeof item?.title === "string" && typeof item.detail === "string"));
 const profileFields = [...fields.map(([key]) => key), "currency", "timezone", "serviceAreas", "goals"];
@@ -23,7 +36,7 @@ export function BusinessProfilePage() {
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const selectedPack = packs.find((pack) => pack.id === packId);
-  const dirty = Boolean(profile) && JSON.stringify(form) !== JSON.stringify(profile);
+  const dirty = Boolean(profile) && JSON.stringify(form) !== JSON.stringify(withSuggestions(profile));
   useUnsavedGuard(dirty, "Discard your unsaved profile changes and leave this page?");
   const loadPacks = async () => {
     setPacksLoading(true); setPackError("");
@@ -35,21 +48,21 @@ export function BusinessProfilePage() {
   const loadProfile = async () => {
     if (dirty && !window.confirm("Reloading will discard your unsaved profile changes. Continue?")) return;
     setBusy(true); setError(""); setMessage("");
-    try { const state = await api.state(); if (!validProfile(state?.profile)) throw new Error("The saved profile response was incomplete."); setProfile(state.profile); setForm(state.profile); setUncertain(false); }
+    try { const state = await api.state(); if (!validProfile(state?.profile)) throw new Error("The saved profile response was incomplete."); setProfile(state.profile); setForm(withSuggestions(state.profile)); setUncertain(false); }
     catch (cause) { setError(`Profile unavailable: ${cause.message}`); }
     finally { setBusy(false); }
   };
   useEffect(() => { loadProfile(); }, []);
   const save = async (event) => {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
-    try { const changes = Object.fromEntries(profileFields.map((key) => [key, normalizeProfileValue(key, form[key])]).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(normalizeProfileValue(key, profile[key])))); const result = await api.updateProfile(changes); if (!validProfile(result)) throw new Error("Incomplete profile response"); setProfile(result); setForm(result); setUncertain(false); setMessage("Profile saved"); }
+    try { const changes = Object.fromEntries(profileFields.map((key) => [key, normalizeProfileValue(key, form[key])]).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(normalizeProfileValue(key, profile[key])))); const result = await api.updateProfile(changes); if (!validProfile(result)) throw new Error("Incomplete profile response"); setProfile(result); setForm(withSuggestions(result)); setUncertain(false); setMessage("Profile saved"); }
     catch (cause) { if (!cause.status || cause.status === 408 || cause.status >= 500) { setUncertain(true); setError("We could not confirm whether your profile was saved. Your edits are still here. Reload the saved profile to check, or save again."); } else setError(cause.message); }
     finally { setBusy(false); }
   };
   const applyPack = async () => {
     if (dirty || uncertain) return;
     setBusy(true); setError(""); setMessage("");
-    try { const result = await api.applyIndustryPack(packId); if (!validProfile(result?.profile) || result.pack?.id !== packId) throw new Error("Incomplete pack response"); setProfile(result.profile); setForm(result.profile); setMessage(`${result.pack.name} applied. Review your business details.${result.auditWarning ? ` ${result.auditWarning}` : ""}`); }
+    try { const result = await api.applyIndustryPack(packId); if (!validProfile(result?.profile) || result.pack?.id !== packId) throw new Error("Incomplete pack response"); setProfile(result.profile); setForm(withSuggestions(result.profile)); setMessage(`${result.pack.name} applied. Review your business details.${result.auditWarning ? ` ${result.auditWarning}` : ""}`); }
     catch (cause) { if (!cause.status || cause.status === 408 || cause.status >= 500) { setUncertain(true); setError("We could not confirm whether the pack was applied. Reload the saved profile before trying again."); } else setError(cause.message); } finally { setBusy(false); }
   };
   const createTemplateTask = async (template) => {
@@ -63,9 +76,26 @@ export function BusinessProfilePage() {
   return <div className="stack">
     {error && <p className="auth-error" role="alert">{error}</p>}{message && <p className="notice" aria-live="polite">{message}</p>}
     {uncertain && <button type="button" className="btn" disabled={busy} onClick={loadProfile}>Reload saved profile</button>}
+    <form className="card profile-form-wrap" onSubmit={save}><fieldset disabled={busy} className="profile-fieldset">
+      <div><h2>The basics</h2><p className="muted">Five answers set up money, dates and reminders across the app. We filled in what this computer already knows; check it and save.</p></div>
+      <div className="form-grid profile-form">
+        {basicFields.map(([key, label]) => <label key={key}>{label}<input maxLength={quoteSellerFields.has(key) ? 500 : 10000} value={form[key] ?? ""} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>)}
+        <label>Business currency<input list="currency-options" maxLength="3" value={form.currency ?? ""} onChange={(event) => setForm({ ...form, currency: event.target.value.toUpperCase() })} /><small className="muted">Three-letter code, like INR or USD.</small></label>
+        <datalist id="currency-options">{["USD", "EUR", "GBP", "INR", "CAD", "AUD", "JPY", "SGD", "AED"].map((code) => <option value={code} key={code} />)}</datalist>
+        <div className="profile-field"><label>Business time zone<input list="timezone-options" value={form.timezone ?? ""} onChange={(event) => setForm({ ...form, timezone: event.target.value })} /></label><small className="muted">Follow-up dates, dashboard chart periods and manual appointments use this business time zone when set. {form.timezone !== deviceTimezone && <button type="button" className="link-btn" onClick={() => setForm({ ...form, timezone: deviceTimezone })}>Use device time zone</button>}</small></div>
+        <datalist id="timezone-options">{[deviceTimezone, "UTC", "America/New_York", "America/Los_Angeles", "Europe/London", "Europe/Paris", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney"].map((zone) => <option value={zone} key={zone} />)}</datalist>
+      </div>
+      <details className="profile-more">
+        <summary>More details <span className="muted">(optional: address, contact, goals; printed on quotes and bills)</span></summary>
+        <div className="form-grid profile-form">
+          {detailFields.map(([key, label]) => <label key={key}>{label}<input maxLength={quoteSellerFields.has(key) ? 500 : 10000} value={form[key] ?? ""} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>)}
+          <label>Service areas<input value={Array.isArray(form.serviceAreas) ? form.serviceAreas.join(", ") : form.serviceAreas ?? ""} onChange={(event) => setForm({ ...form, serviceAreas: event.target.value })} /></label><label>Business goals<input value={Array.isArray(form.goals) ? form.goals.join(", ") : form.goals ?? ""} onChange={(event) => setForm({ ...form, goals: event.target.value })} /></label>
+        </div>
+      </details>
+      <div><button className="btn btn-primary">Save profile</button></div></fieldset></form>
     <section className="card stack" aria-labelledby="pack-heading">
       <h2 id="pack-heading">Industry starter pack</h2>
-      <p className="muted">Choose onboarding guidance and task templates. Applying a pack fills empty industry and goals fields while keeping saved business details. Save any profile edits before applying.</p>
+      <p className="muted">Optional. Pick your type of business to get a setup checklist and ready-made tasks. It fills an empty industry and goals and never overwrites saved details.</p>
       {packError && <p role="alert">{packError} <button type="button" className="link-btn" disabled={packsLoading} onClick={loadPacks}>Retry starter packs</button></p>}
       {profile.industryPack && <p>Applied pack: {packs.find((pack) => pack.id === profile.industryPack.id)?.name ?? profile.industryPack.id}</p>}
       <label>Choose your business type<select value={packId} onChange={(event) => setPackId(event.target.value)} disabled={busy}><option value="">Select a pack</option>{packs.map((pack) => <option key={pack.id} value={pack.id}>{pack.name}</option>)}</select></label>
@@ -76,14 +106,6 @@ export function BusinessProfilePage() {
         <h3>Task templates</h3>{selectedPack.templates.map((template) => { const key = `${selectedPack.id}:${template.title}`; return <div className="stack" key={template.title}><strong>{template.title}</strong><p>{template.detail}</p><button type="button" className="btn" disabled={busy || uncertainTasks.includes(key)} onClick={() => createTemplateTask(template)}>Create task: {template.title}</button>{uncertainTasks.includes(key) && <p>Check <a href="/tasks">your tasks</a> for this item before retrying. <button type="button" className="link-btn" disabled={busy} onClick={() => setUncertainTasks((current) => current.filter((item) => item !== key))}>Allow another attempt</button></p>}</div>; })}
       </>}
     </section>
-    <form className="card form-grid profile-form" onSubmit={save}><fieldset disabled={busy} style={{ display: "contents" }}>{fields.map(([key, label]) => <label key={key}>{label}<input maxLength={quoteSellerFields.has(key) ? 500 : 10000} value={form[key] ?? ""} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>)}
-      <label>Business currency (ISO code)<input list="currency-options" maxLength="3" placeholder="USD" value={form.currency ?? ""} onChange={(event) => setForm({ ...form, currency: event.target.value.toUpperCase() })} /></label>
-      <datalist id="currency-options">{["USD", "EUR", "GBP", "INR", "CAD", "AUD", "JPY", "SGD", "AED"].map((code) => <option value={code} key={code} />)}</datalist>
-      <label>Business time zone<input list="timezone-options" placeholder={deviceTimezone} value={form.timezone ?? ""} onChange={(event) => setForm({ ...form, timezone: event.target.value })} /></label>
-      <p className="muted">Follow-up dates, dashboard chart periods and manual appointments use this business time zone when set; otherwise they use this computer’s time zone. Public booking slot entry uses this computer’s time zone.</p>
-      <datalist id="timezone-options">{[deviceTimezone, "UTC", "America/New_York", "America/Los_Angeles", "Europe/London", "Europe/Paris", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney"].map((zone) => <option value={zone} key={zone} />)}</datalist>
-      <button type="button" className="btn btn-quiet" onClick={() => setForm({ ...form, timezone: deviceTimezone })}>Use device time zone</button>
-      <label>Service areas<input value={Array.isArray(form.serviceAreas) ? form.serviceAreas.join(", ") : form.serviceAreas ?? ""} onChange={(event) => setForm({ ...form, serviceAreas: event.target.value })} /></label><label>Business goals<input value={Array.isArray(form.goals) ? form.goals.join(", ") : form.goals ?? ""} onChange={(event) => setForm({ ...form, goals: event.target.value })} /></label><div><button className="btn btn-primary">Save profile</button></div></fieldset></form>
-    <div className="card"><h2>How this is used</h2><p className="muted">Your saved profile grounds the catalog, Company Brain, AI answers, SEO recommendations, and setup guidance. Set your actual currency and time zone before adding priced items. Verify suggested pack defaults before saving. Credentials belong in Connections, not here.</p></div>
+    <p className="muted">Your profile is used by quotes, bills, AI answers and SEO suggestions. Passwords and account keys belong in AI & Connections, not here.</p>
   </div>;
 }
