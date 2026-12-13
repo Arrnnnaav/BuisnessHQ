@@ -1571,6 +1571,9 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
                 ),
                 times=1,
             )
+            # Activity lives under the folded "More tools" sidebar group.
+            if page.get_by_role("button", name="More tools").get_attribute("aria-expanded") == "false":
+                page.get_by_role("button", name="More tools").click()
             page.get_by_role("link", name="Activity", exact=True).click()
             page.get_by_role("heading", name="Activity unavailable").wait_for(
                 timeout=5000
