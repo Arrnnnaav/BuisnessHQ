@@ -86,3 +86,14 @@ test("builds a reconciled direct-method cash flow with exact attribution", () =>
   const csv = financialReportCsv(buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31" }), "cash-flow");
   assert.match(csv, /Net cash from financing activities,30000/); assert.match(csv, /Difference,0/);
 });
+
+test("splits profit and cash into calendar months for trend charts", () => {
+  assert.equal(buildFinancialReports(ledger, { from: "2026-01-15", to: "2026-03-31" }).profitAndLoss.monthly[0].revenueMinor, 0, "partial first month starts at the report start");
+  const report = buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" });
+  assert.deepEqual(report.profitAndLoss.monthly.map((row) => row.month), ["2026-01", "2026-02", "2026-03"]);
+  assert.deepEqual(report.profitAndLoss.monthly.map((row) => [row.revenueMinor, row.expenseMinor, row.netMinor]), [[50000, 0, 50000], [0, 0, 0], [0, 10000, -10000]]); // Feb expense reversed in Feb
+  assert.equal(report.profitAndLoss.monthly.reduce((sum, row) => sum + row.netMinor, 0), report.profitAndLoss.netProfitMinor);
+  assert.deepEqual(report.cashFlow.months.map((row) => row.closingCashMinor), [100000, 100000, 90000]);
+  assert.equal(report.cashFlow.months.at(-1).closingCashMinor, report.cashFlow.closingCashMinor);
+  assert.equal(buildFinancialReports(ledger, { from: "2020-01-01", to: "2026-03-31" }).profitAndLoss.monthly.length, 36);
+});

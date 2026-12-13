@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
 import { formatAccountingMoney as money, parseAccountingAmount as minorAmount } from "../accounting/accounting-money.js";
+import { AgingBar } from "../../components/charts/MoneyCharts.jsx";
 
 const localDate = (offset = 0) => { const value = new Date(); value.setDate(value.getDate() + offset); return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`; };
 const emptySupplier = { name: "", gstin: "", email: "", phone: "", address: "", paymentTermsDays: 30 };
@@ -40,6 +41,7 @@ export function PayablesPage() {
     <header className="page-heading"><div><p className="eyebrow">Purchases to payment</p><h1>Bills & expenses</h1><p className="page-blurb">Track suppliers, post expenses and bills, record confirmed payments and see what is overdue. This local workspace does not move money or file tax returns.</p></div><Link className="btn" to="/accounting">Open ledger</Link></header>
     {error ? <p className="auth-error" role="alert">{error}</p> : null}{notice ? <p className="notice" role="status">{notice}</p> : null}
     <div className="receivables-summary" aria-label="Accounts payable summary"><article><span>Outstanding</span><strong>{currency ? money(data.aging.totalOutstandingMinor, currency) : "Not configured"}</strong></article>{Object.entries(data.aging.buckets).map(([key, bucket]) => <article key={key}><span>{bucketLabels[key]}</span><strong>{currency ? money(bucket.totalMinor, currency) : "—"}</strong><small>{bucket.count} bill{bucket.count === 1 ? "" : "s"}</small></article>)}</div>
+    <AgingBar buckets={data.aging.buckets} currency={currency} noun="bill" />
     <div className="receivables-aging-actions"><label className="receivables-aging-date">Aging as of <input type="date" value={agingDate} onChange={(event) => setAgingDate(event.target.value)} /></label><button className="btn" disabled={Boolean(busy) || data.aging.totalOutstandingMinor === 0} onClick={() => run("overdue", () => api.createPayablesOverdueTasks(agingDate), "Overdue payment tasks are ready.")}>{busy === "overdue" ? "Creating…" : "Create overdue tasks"}</button></div>
     {!active.length ? <div className="empty-state"><h2>Create accounting first</h2><p>Payables need active liability, expense and settlement accounts.</p><Link className="btn btn-primary" to="/accounting">Set up accounting</Link></div> : <>
       <div className="receivables-grid">

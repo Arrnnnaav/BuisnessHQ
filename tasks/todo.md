@@ -66,6 +66,7 @@ Approved scope: [capability map](../CAPABILITY_MAP.md). Completed module contrac
   - [x] Financial reports: general ledger, profit and loss, balance sheet and CSV export (`SPEC-financial-reports.md`).
     - Evidence: deterministic verified-ledger derivation, opening/period/closing natural balances, cumulative current earnings, imbalance disclosure, formula-safe CSV, authenticated owner isolation, no-mutation API acceptance and lazy-loaded report UI pass focused and full suites on 2026-11-27.
   - [x] Direct-method cash flow with owner-chosen cash accounts, reconciliation check and CSV.
+  - [x] Monthly income vs expenses, month-end cash and receivable/payable aging charts.
   - [ ] Comparative periods and budgets remain follow-on report slices.
 - [ ] Build POS checkout/refund/shifts, then inventory movements and cost of goods sold.
 - [ ] Build quote-to-job, time/material/expense capture, profitability and recurring work.

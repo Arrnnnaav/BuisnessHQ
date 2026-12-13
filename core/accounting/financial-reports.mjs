@@ -37,6 +37,20 @@ const cashSection = (account) => {
   return OPERATING_ASSET.test(account.name) ? "operating" : "investing";
 };
 
+// Calendar months touching [from, to], each ending at month end or `to`. Capped so a
+// multi-year range still draws a readable chart; the tables keep the full range.
+const MAX_MONTHS = 36;
+function monthEnds(from, to) {
+  const out = []; let [year, month] = from.split("-").map(Number);
+  while (out.length < MAX_MONTHS) {
+    const key = `${year}-${String(month).padStart(2, "0")}`; if (`${key}-01` > to) break;
+    const last = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+    out.push({ month: key, start: `${key}-01` < from ? from : `${key}-01`, end: last > to ? to : last });
+    month += 1; if (month > 12) { month = 1; year += 1; }
+  }
+  return out.slice(-MAX_MONTHS);
+}
+
 function cashFlow(ledger, accounts, from, to, cashAccountIds) {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const ids = cashAccountIds?.length ? cashAccountIds : accounts.filter((account) => account.type === "asset" && DEFAULT_CASH.test(account.name)).map((account) => account.id);
@@ -59,7 +73,9 @@ function cashFlow(ledger, accounts, from, to, cashAccountIds) {
   const openingCashMinor = balance((entry) => entry.accountingDate < from); const closingCashMinor = balance((entry) => entry.accountingDate <= to);
   const netChangeMinor = add(add(sections.operating.totalMinor, sections.investing.totalMinor), sections.financing.totalMinor);
   const differenceMinor = add(closingCashMinor, -add(openingCashMinor, netChangeMinor));
-  return { from, to, cashAccounts: ids.map((id) => accountRow(byId.get(id), 0)).map(({ amountMinor: _amount, ...row }) => row), ...sections, openingCashMinor, netChangeMinor, closingCashMinor, differenceMinor, isReconciled: differenceMinor === 0 };
+  // Month-by-month closing cash for the trend chart (partial first/last months included).
+  const months = monthEnds(from, to).map(({ month, end }) => ({ month, closingCashMinor: balance((entry) => entry.accountingDate <= end) }));
+  return { from, to, months, cashAccounts: ids.map((id) => accountRow(byId.get(id), 0)).map(({ amountMinor: _amount, ...row }) => row), ...sections, openingCashMinor, netChangeMinor, closingCashMinor, differenceMinor, isReconciled: differenceMinor === 0 };
 }
 
 export function buildFinancialReports(input, { from, to, cashAccountIds } = {}) {
@@ -83,8 +99,10 @@ export function buildFinancialReports(input, { from, to, cashAccountIds } = {}) 
   const totalAssetsMinor = assets.reduce((sum, row) => add(sum, row.amountMinor), 0); const totalLiabilitiesMinor = liabilities.reduce((sum, row) => add(sum, row.amountMinor), 0); const accountEquityMinor = equity.reduce((sum, row) => add(sum, row.amountMinor), 0);
   const cumulativeRevenueMinor = accounts.filter((account) => account.type === "revenue").reduce((sum, account) => add(sum, natural(account.type, through.get(account.id).debitMinor, through.get(account.id).creditMinor)), 0);
   const cumulativeExpenseMinor = accounts.filter((account) => account.type === "expense").reduce((sum, account) => add(sum, natural(account.type, through.get(account.id).debitMinor, through.get(account.id).creditMinor)), 0);
-  const currentEarningsMinor = add(cumulativeRevenueMinor, -cumulativeExpenseMinor); const totalEquityMinor = add(accountEquityMinor, currentEarningsMinor); const totalLiabilitiesAndEquityMinor = add(totalLiabilitiesMinor, totalEquityMinor); const differenceMinor = add(totalAssetsMinor, -totalLiabilitiesAndEquityMinor);
-  return clone({ currency: ledger.functionalCurrency, from, to, cashFlow: cashFlow(ledger, accounts, from, to, cashAccountIds), generalLedger: { from, to, accounts: generalAccounts }, profitAndLoss: { from, to, revenue, expenses, totalRevenueMinor, totalExpenseMinor, netProfitMinor }, balanceSheet: { asOf: to, assets, liabilities, equity, currentEarningsMinor, totalAssetsMinor, totalLiabilitiesMinor, accountEquityMinor, totalEquityMinor, totalLiabilitiesAndEquityMinor, differenceMinor, isBalanced: differenceMinor === 0 } });
+  const currentEarningsMinor = add(cumulativeRevenueMinor, -cumulativeExpenseMinor);
+  const byType = (type, entry) => entry.lines.reduce((sum, line) => { const account = accounts.find((item) => item.id === line.accountId); return account?.type === type ? add(sum, natural(type, line.side === "debit" ? line.amountMinor : 0, line.side === "credit" ? line.amountMinor : 0)) : sum; }, 0);
+  const monthly = monthEnds(from, to).map(({ month, start, end }) => { const inMonth = periodEntries.filter((entry) => entry.accountingDate >= start && entry.accountingDate <= end); const revenueMinor = inMonth.reduce((sum, entry) => add(sum, byType("revenue", entry)), 0); const expenseMinor = inMonth.reduce((sum, entry) => add(sum, byType("expense", entry)), 0); return { month, revenueMinor, expenseMinor, netMinor: add(revenueMinor, -expenseMinor) }; }); const totalEquityMinor = add(accountEquityMinor, currentEarningsMinor); const totalLiabilitiesAndEquityMinor = add(totalLiabilitiesMinor, totalEquityMinor); const differenceMinor = add(totalAssetsMinor, -totalLiabilitiesAndEquityMinor);
+  return clone({ currency: ledger.functionalCurrency, from, to, cashFlow: cashFlow(ledger, accounts, from, to, cashAccountIds), generalLedger: { from, to, accounts: generalAccounts }, profitAndLoss: { from, to, revenue, expenses, totalRevenueMinor, totalExpenseMinor, netProfitMinor, monthly }, balanceSheet: { asOf: to, assets, liabilities, equity, currentEarningsMinor, totalAssetsMinor, totalLiabilitiesMinor, accountEquityMinor, totalEquityMinor, totalLiabilitiesAndEquityMinor, differenceMinor, isBalanced: differenceMinor === 0 } });
 }
 
 const csvCell = (value) => {

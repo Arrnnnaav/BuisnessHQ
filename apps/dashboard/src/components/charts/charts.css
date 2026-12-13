@@ -1,0 +1,53 @@
+/* Money charts. Palette validated with the dataviz validator (light surface #fff):
+   income/expense = categorical slots 1-2 (orange is under 3:1, so a table view ships);
+   aging = ordinal blue ramp 250-650. The app has no dark mode, so light only. */
+.chart {
+  --series-income: #257de0;
+  --series-expense: #f47230;
+  --series-cash: #257de0;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --baseline: #c2c2c2;
+  --aging-0: #84b9f3; --aging-1: #519ced; --aging-2: #2370cd; --aging-3: #1757ac; --aging-4: #0e3d7e;
+  margin: 0; display: grid; gap: 10px;
+}
+.chart-frame { position: relative; overflow-x: auto; }
+/* Below ~560px the labels would shrink past legible, so the plot scrolls instead. */
+.chart svg { display: block; width: 100%; min-width: 560px; height: auto; overflow: visible; }
+.chart-axis text, .chart-axis-label { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-grid { stroke: var(--grid); stroke-width: 1; }
+.chart-baseline { stroke: var(--baseline); stroke-width: 1; }
+.mark-income { fill: var(--series-income); }
+.mark-expense { fill: var(--series-expense); }
+.mark-cash { fill: none; stroke: var(--series-cash); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.mark-cash-dot { fill: var(--series-cash); stroke: #fff; stroke-width: 2; }
+.chart-hit { fill: transparent; cursor: crosshair; }
+.chart-hover-band { fill: #f2f6f8; }
+.chart-crosshair { stroke: var(--baseline); stroke-width: 1; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--ink-2); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.swatch-income { background: var(--series-income); }
+.swatch-expense { background: var(--series-expense); }
+.chart-tooltip { position: absolute; transform: translate(-50%, calc(-100% - 8px)); pointer-events: none; z-index: 2; display: grid; gap: 3px; min-width: 160px; padding: 8px 10px; background: #fff; border: 1px solid rgba(11, 11, 11, 0.1); border-radius: 8px; box-shadow: 0 6px 20px rgb(14 43 56 / 12%); font-size: 12px; color: var(--ink); white-space: nowrap; }
+.chart-tooltip-below { transform: translate(-50%, 0); }
+.chart-tooltip span { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.chart-tooltip b { margin-left: auto; padding-left: 12px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.chart-table summary { cursor: pointer; font-size: 12px; color: var(--blue); width: fit-content; }
+.chart-table table { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart-table td { text-align: right; }
+.chart-empty { margin: 0; }
+
+.aging-headline { margin: 0; color: var(--muted); }
+.aging-headline strong { color: var(--ink); font-size: 18px; }
+.aging-bar { position: relative; display: flex; gap: 2px; height: 14px; }
+.aging-seg { min-width: 4px; border-radius: 4px; cursor: default; }
+.aging-seg:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+.aging-0 { background: var(--aging-0); } .aging-1 { background: var(--aging-1); } .aging-2 { background: var(--aging-2); } .aging-3 { background: var(--aging-3); } .aging-4 { background: var(--aging-4); }
+.aging-tip { top: 0; }
+@media (forced-colors: active) {
+  .mark-income, .aging-seg { fill: CanvasText; background: CanvasText; }
+  .mark-expense { fill: GrayText; }
+}
+.chart-heading { font-size: 15px; margin: 4px 0 0; }
+.accounting-panel > .chart, .receivables-summary + .chart { margin-bottom: 16px; }
