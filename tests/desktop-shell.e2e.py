@@ -9,6 +9,16 @@ import sys
 import tempfile
 import time
 from urllib.request import urlopen
+
+
+def wait_until(page, expression, timeout=30):
+    # page.wait_for_function re-evaluates string predicates inside the page, which the
+    # app's Content Security Policy (no 'unsafe-eval') blocks. Poll from Python instead.
+    deadline = time.time() + timeout
+    while not page.evaluate(expression):
+        if time.time() > deadline:
+            raise TimeoutError(f"Timed out waiting for: {expression}")
+        page.wait_for_timeout(100)
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
@@ -92,7 +102,7 @@ try:
     with sync_playwright() as playwright:
         process, browser, page = launch(playwright, profile)
         if HIGH_ZOOM:
-            page.wait_for_function("window.innerWidth <= 500")
+            wait_until(page, "window.innerWidth <= 500")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "sign-in must fit at high zoom"
         if HIGH_ZOOM:
             page.get_by_label("Your name").focus()
@@ -147,7 +157,7 @@ try:
           };
         }""")
         page.get_by_label("Show tasks").select_option("done")
-        page.wait_for_function("typeof window.__releaseDone === 'function'")
+        wait_until(page, "typeof window.__releaseDone === 'function'")
         page.get_by_label("Show tasks").select_option("dismissed")
         page.get_by_role("heading", name="No dismissed tasks").wait_for()
         page.evaluate("window.__releaseDone()")
