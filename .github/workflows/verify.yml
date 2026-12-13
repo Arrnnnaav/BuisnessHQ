@@ -39,8 +39,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      # Server tests check the served dashboard, so build it first.
       - run: npm run build:dashboard
+      - run: npm test
       - run: npm run release:check
       - run: npm audit --audit-level=moderate
 
