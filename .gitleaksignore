@@ -1,0 +1,4 @@
+# Reviewed gitleaks false positives (one fingerprint per finding, history-pinned).
+# apps/server.mjs:35 linkedin-client-secret; tests/india-billing-api.test.mjs:13 generic-api-key - an import of LinkedInSocialClient and a synthetic test password.
+8c51b3f75903ab80121a688f749c99def70e79c3:apps/server.mjs:linkedin-client-secret:35
+980dde2085310b14e725e6633b72d6a2bcbde8f5:tests/india-billing-api.test.mjs:generic-api-key:13
