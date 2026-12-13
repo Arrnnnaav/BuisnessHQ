@@ -210,9 +210,12 @@ with tempfile.TemporaryDirectory(prefix="businessos-task-sync-ui-") as root:
                 page.get_by_label("Task checkpoint from the other computer").set_input_files(path)
                 page.get_by_role("button", name="Complete task checkpoint").click()
                 page.get_by_text("Task exchange complete on this computer.", exact=False).wait_for()
-            # Activity lives under the folded "More tools" sidebar group.
-            if a.get_by_role("button", name="More tools").get_attribute("aria-expanded") == "false":
-                a.get_by_role("button", name="More tools").click()
+            # Activity lives under the folded "More tools" sidebar group. In icon-only
+            # (narrow or high-zoom) mode the group header is hidden and every link shows.
+            a.get_by_role("link", name="Settings", exact=True).wait_for()  # menu loaded
+            more_tools = a.get_by_role("button", name="More tools")
+            if more_tools.is_visible() and more_tools.get_attribute("aria-expanded") == "false":
+                more_tools.click()
             a.get_by_role("link", name="Activity", exact=True).click()
             a.locator("summary", has_text="System events").click()
             with a.expect_download() as support_download:
