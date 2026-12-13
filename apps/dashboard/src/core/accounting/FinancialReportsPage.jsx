@@ -19,7 +19,9 @@ export function FinancialReportsPage() {
   useEffect(() => { load(applied); }, [applied, load]);
   const activeAccounts = useMemo(() => report?.generalLedger.accounts.filter((account) => account.openingNaturalMinor || account.periodDebitMinor || account.periodCreditMinor) ?? [], [report]);
   const apply = (event) => { event.preventDefault(); setApplied({ ...period }); setOpenAccount(null); };
-  const assetAccounts = useMemo(() => report?.generalLedger.accounts.filter((account) => account.type === "asset") ?? [], [report]);
+  // Only offer accounts that can hold cash: receivables, tax credits, stock and deposits are
+// assets too, but ticking them would make the cash flow meaningless. Ones already in use stay.
+  const assetAccounts = useMemo(() => report?.generalLedger.accounts.filter((account) => account.type === "asset" && (!/receivable|debtor|gst|tax|input|credit|prepaid|advance|inventory|stock|deposit|equipment|furniture|vehicle|building|land|machinery/i.test(account.name) || report.cashFlow.cashAccounts.some((used) => used.id === account.id))) ?? [], [report]);
   const usedCash = report?.cashFlow.cashAccounts.map((account) => account.id) ?? [];
   const toggleCash = (id) => { const current = applied.cash.length ? applied.cash : usedCash; const cash = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]; if (cash.length) { setPeriod({ ...period, cash }); setApplied({ ...applied, cash }); } };
   const download = async () => { setBusy(true); setError(""); try { const type = reportTypes[tab]; const csv = await api.exportFinancialReport({ type, ...applied }); const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = `businessos-${type}-${applied.from}-to-${applied.to}.csv`; link.click(); URL.revokeObjectURL(url); } catch (reason) { setError(reason.message); } finally { setBusy(false); } };

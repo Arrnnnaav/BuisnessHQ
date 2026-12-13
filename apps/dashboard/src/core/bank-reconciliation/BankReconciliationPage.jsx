@@ -22,7 +22,7 @@ function LineAction({ line, suggestion, statementOpen, accounts, currency, busy,
   if (!statementOpen) return null;
   if (mode === "find") {
     return <div className="bankrec-action bankrec-pick">
-      {candidates === null ? <span className="muted">Looking in your books…</span> : candidates.length ? <ul>{candidates.slice(0, 5).map((entry) => <li key={entry.id}><span>{entry.accountingDate} · {entry.description}</span><button type="button" className="btn" disabled={busy} onClick={() => onMatch(line, entry.id)}>Match</button></li>)}</ul> : <span className="muted">No unmatched journal of {money(line.amountMinor, currency)} on this account. Record it in your books instead.</span>}
+      {candidates === null ? <span className="muted">Looking in your books…</span> : candidates.length ? <ul>{candidates.slice(0, 5).map((entry) => <li key={entry.id}><span>{entry.accountingDate} · {entry.description}</span><button type="button" className="btn" disabled={busy} onClick={() => onMatch(line, entry.id)}>Match</button></li>)}</ul> : <span className="muted">No unmatched journal of {money(line.amountMinor, currency)} on this account. If it is not in your books yet, record it from here. If you already recorded it as several entries (for example a loan EMI split into principal and interest), do not record it again: reverse those entries and record this line once from here.</span>}
       <button type="button" className="link-btn" onClick={() => setMode(null)}>Cancel</button>
     </div>;
   }

@@ -51,9 +51,12 @@ test("uses cumulative earnings for an as-of balance sheet even when P&L starts l
 test("exports deterministic formula-safe CSV", () => {
   const report = buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" });
   const csv = financialReportCsv(report, "profit-and-loss");
-  assert.match(csv, /^Report,Profit and loss/m); assert.match(csv, /6000,'=Operating expense,10000/); assert.doesNotMatch(csv, /\n6000,=Operating expense/);
-  assert.equal(financialReportCsv(report, "balance-sheet").includes("Current earnings,40000"), true);
+  assert.match(csv, /^Report,Profit and loss/m); assert.match(csv, /6000,'=Operating expense,100\.00\r/); assert.doesNotMatch(csv, /\n6000,=Operating expense/);
+  assert.equal(financialReportCsv(report, "balance-sheet").includes("Current earnings,400.00"), true);
   assert.equal(financialReportCsv(report, "general-ledger").includes("Opening natural balance"), true);
+  // Amounts are plain numbers in currency units: negatives are not quoted or prefixed with ' (Excel would read text).
+  const negative = financialReportCsv({ ...report, profitAndLoss: { ...report.profitAndLoss, netProfitMinor: -32655000 } }, "profit-and-loss");
+  assert.match(negative, /Net profit or loss,-326550\.00\r/);
 });
 
 test("rejects invalid periods and unverified ledger snapshots", () => {
@@ -84,7 +87,7 @@ test("builds a reconciled direct-method cash flow with exact attribution", () =>
   assert.equal(explicit.closingCashMinor, 61000); assert.equal(explicit.isReconciled, true);
   assert.throws(() => buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31", cashAccountIds: ["sales"] }), /asset accounts/);
   const csv = financialReportCsv(buildFinancialReports(flowLedger, { from: "2026-01-01", to: "2026-03-31" }), "cash-flow");
-  assert.match(csv, /Net cash from financing activities,30000/); assert.match(csv, /Difference,0/);
+  assert.match(csv, /Net cash from financing activities,300\.00/); assert.match(csv, /Difference,0\.00/);
 });
 
 test("splits profit and cash into calendar months for trend charts", () => {

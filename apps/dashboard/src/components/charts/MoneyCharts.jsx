@@ -1,6 +1,6 @@
 import { useState } from "react";
 import "./charts.css";
-import { formatAccountingMoney as money, accountingCurrencyDigits } from "../../core/accounting/accounting-money.js";
+import { formatAccountingMoney as money, accountingCurrencyDigits, moneyLocale } from "../../core/accounting/accounting-money.js";
 
 // Small, dependency-free SVG charts for money pages. Colours come from the validated
 // palette in charts.css (income/expense categorical pair, ordinal blue ramp for aging);
@@ -9,7 +9,7 @@ import { formatAccountingMoney as money, accountingCurrencyDigits } from "../../
 const W = 720; const H = 240; const PAD = { top: 16, right: 16, bottom: 28, left: 64 };
 const plotW = W - PAD.left - PAD.right; const plotH = H - PAD.top - PAD.bottom;
 const monthLabel = (key, long = false) => new Intl.DateTimeFormat(undefined, { month: long ? "long" : "short", year: long ? "numeric" : undefined, timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`));
-const compact = (minor, currency) => new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(minor / (10 ** accountingCurrencyDigits(currency)));
+const compact = (minor, currency) => new Intl.NumberFormat(moneyLocale(currency), { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(minor / (10 ** accountingCurrencyDigits(currency)));
 
 // "Nice" axis: 4–5 round ticks covering [min, max], always including zero.
 function ticks(min, max) {

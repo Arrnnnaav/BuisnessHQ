@@ -105,30 +105,36 @@ export function buildFinancialReports(input, { from, to, cashAccountIds } = {}) 
   return clone({ currency: ledger.functionalCurrency, from, to, cashFlow: cashFlow(ledger, accounts, from, to, cashAccountIds), generalLedger: { from, to, accounts: generalAccounts }, profitAndLoss: { from, to, revenue, expenses, totalRevenueMinor, totalExpenseMinor, netProfitMinor, monthly }, balanceSheet: { asOf: to, assets, liabilities, equity, currentEarningsMinor, totalAssetsMinor, totalLiabilitiesMinor, accountEquityMinor, totalEquityMinor, totalLiabilitiesAndEquityMinor, differenceMinor, isBalanced: differenceMinor === 0 } });
 }
 
+// Amounts leave as plain decimal numbers in currency units (-326550.00), never quoted or
+// prefixed, so spreadsheets can SUM them. The formula guard still applies to text cells.
+class CsvNumber { constructor(text) { this.text = text; } }
+const currencyDigits = (currency) => { try { return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits; } catch { return 2; } };
+const decimalAmount = (minor, digits) => { const negative = minor < 0; const text = String(Math.abs(minor)).padStart(digits + 1, "0"); const whole = digits ? `${text.slice(0, -digits)}.${text.slice(-digits)}` : text; return new CsvNumber(`${negative ? "-" : ""}${whole}`); };
 const csvCell = (value) => {
+  if (value instanceof CsvNumber) return value.text;
   let text = String(value ?? ""); if (/^[=+\-@]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 const csvRow = (...values) => values.map(csvCell).join(",");
 
 export function financialReportCsv(report, type) {
-  if (!report || typeof report !== "object") fail("Financial report is required"); const rows = [];
+  if (!report || typeof report !== "object") fail("Financial report is required"); const rows = []; const digits = currencyDigits(report.currency); const m = (minor) => decimalAmount(minor, digits);
   if (type === "profit-and-loss") {
-    rows.push(csvRow("Report", "Profit and loss"), csvRow("From", report.from), csvRow("To", report.to), csvRow("Currency", report.currency), "", csvRow("Code", "Account", "Amount minor units"));
-    for (const row of report.profitAndLoss.revenue) rows.push(csvRow(row.code, row.name, row.amountMinor)); rows.push(csvRow("", "Total revenue", report.profitAndLoss.totalRevenueMinor));
-    for (const row of report.profitAndLoss.expenses) rows.push(csvRow(row.code, row.name, row.amountMinor)); rows.push(csvRow("", "Total expenses", report.profitAndLoss.totalExpenseMinor), csvRow("", "Net profit or loss", report.profitAndLoss.netProfitMinor));
+    rows.push(csvRow("Report", "Profit and loss"), csvRow("From", report.from), csvRow("To", report.to), csvRow("Currency", report.currency), "", csvRow("Code", "Account", "Amount"));
+    for (const row of report.profitAndLoss.revenue) rows.push(csvRow(row.code, row.name, m(row.amountMinor))); rows.push(csvRow("", "Total revenue", m(report.profitAndLoss.totalRevenueMinor)));
+    for (const row of report.profitAndLoss.expenses) rows.push(csvRow(row.code, row.name, m(row.amountMinor))); rows.push(csvRow("", "Total expenses", m(report.profitAndLoss.totalExpenseMinor)), csvRow("", "Net profit or loss", m(report.profitAndLoss.netProfitMinor)));
   } else if (type === "balance-sheet") {
-    rows.push(csvRow("Report", "Balance sheet"), csvRow("As of", report.to), csvRow("Currency", report.currency), "", csvRow("Section", "Code", "Account", "Amount minor units"));
-    for (const [section, values] of [["Asset", report.balanceSheet.assets], ["Liability", report.balanceSheet.liabilities], ["Equity", report.balanceSheet.equity]]) for (const row of values) rows.push(csvRow(section, row.code, row.name, row.amountMinor));
-    rows.push(csvRow("Equity", "", "Current earnings", report.balanceSheet.currentEarningsMinor), csvRow("", "", "Total assets", report.balanceSheet.totalAssetsMinor), csvRow("", "", "Total liabilities and equity", report.balanceSheet.totalLiabilitiesAndEquityMinor), csvRow("", "", "Difference", report.balanceSheet.differenceMinor));
+    rows.push(csvRow("Report", "Balance sheet"), csvRow("As of", report.to), csvRow("Currency", report.currency), "", csvRow("Section", "Code", "Account", "Amount"));
+    for (const [section, values] of [["Asset", report.balanceSheet.assets], ["Liability", report.balanceSheet.liabilities], ["Equity", report.balanceSheet.equity]]) for (const row of values) rows.push(csvRow(section, row.code, row.name, m(row.amountMinor)));
+    rows.push(csvRow("Equity", "", "Current earnings", m(report.balanceSheet.currentEarningsMinor)), csvRow("", "", "Total assets", m(report.balanceSheet.totalAssetsMinor)), csvRow("", "", "Total liabilities and equity", m(report.balanceSheet.totalLiabilitiesAndEquityMinor)), csvRow("", "", "Difference", m(report.balanceSheet.differenceMinor)));
   } else if (type === "cash-flow") {
     const flow = report.cashFlow;
-    rows.push(csvRow("Report", "Cash flow (direct method)"), csvRow("From", report.from), csvRow("To", report.to), csvRow("Currency", report.currency), csvRow("Cash accounts", flow.cashAccounts.map((account) => `${account.code} ${account.name}`).join("; ")), "", csvRow("Section", "Code", "Account", "Amount minor units"));
-    for (const [label, key] of [["Operating", "operating"], ["Investing", "investing"], ["Financing", "financing"]]) { for (const row of flow[key].items) rows.push(csvRow(label, row.code, row.name, row.amountMinor)); rows.push(csvRow(label, "", `Net cash from ${key} activities`, flow[key].totalMinor)); }
-    rows.push(csvRow("", "", "Opening cash", flow.openingCashMinor), csvRow("", "", "Net change in cash", flow.netChangeMinor), csvRow("", "", "Closing cash", flow.closingCashMinor), csvRow("", "", "Difference", flow.differenceMinor));
+    rows.push(csvRow("Report", "Cash flow (direct method)"), csvRow("From", report.from), csvRow("To", report.to), csvRow("Currency", report.currency), csvRow("Cash accounts", flow.cashAccounts.map((account) => `${account.code} ${account.name}`).join("; ")), "", csvRow("Section", "Code", "Account", "Amount"));
+    for (const [label, key] of [["Operating", "operating"], ["Investing", "investing"], ["Financing", "financing"]]) { for (const row of flow[key].items) rows.push(csvRow(label, row.code, row.name, m(row.amountMinor))); rows.push(csvRow(label, "", `Net cash from ${key} activities`, m(flow[key].totalMinor))); }
+    rows.push(csvRow("", "", "Opening cash", m(flow.openingCashMinor)), csvRow("", "", "Net change in cash", m(flow.netChangeMinor)), csvRow("", "", "Closing cash", m(flow.closingCashMinor)), csvRow("", "", "Difference", m(flow.differenceMinor)));
   } else if (type === "general-ledger") {
     rows.push(csvRow("Report", "General ledger"), csvRow("From", report.from), csvRow("To", report.to), csvRow("Currency", report.currency), "", csvRow("Account code", "Account", "Type", "Opening natural balance", "Period debits", "Period credits", "Closing natural balance", "Date", "Sequence", "Description", "Source reference", "Debit", "Credit", "Running natural balance"));
-    for (const account of report.generalLedger.accounts) { if (!account.entries.length && account.openingNaturalMinor === 0) continue; rows.push(csvRow(account.code, account.name, account.type, account.openingNaturalMinor, account.periodDebitMinor, account.periodCreditMinor, account.closingNaturalMinor)); for (const entry of account.entries) rows.push(csvRow(account.code, account.name, account.type, "", "", "", "", entry.accountingDate, entry.sequence, entry.description, entry.sourceReference, entry.debitMinor, entry.creditMinor, entry.runningNaturalMinor)); }
+    for (const account of report.generalLedger.accounts) { if (!account.entries.length && m(account.openingNaturalMinor) === 0) continue; rows.push(csvRow(account.code, account.name, account.type, m(account.openingNaturalMinor), m(account.periodDebitMinor), m(account.periodCreditMinor), m(account.closingNaturalMinor))); for (const entry of account.entries) rows.push(csvRow(account.code, account.name, account.type, "", "", "", "", entry.accountingDate, entry.sequence, entry.description, entry.sourceReference, m(entry.debitMinor), m(entry.creditMinor), m(entry.runningNaturalMinor))); }
   } else fail("Choose a supported financial report");
   return `${rows.join("\r\n")}\r\n`;
 }

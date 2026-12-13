@@ -20,7 +20,10 @@ export function ReceivablesPage() {
     setError("");
     try {
       const [accounts, configured, invoices, quotes, aging] = await Promise.all([api.accountingAccounts({ includeInactive: true }), api.receivablesSettings(), api.receivablesInvoices(), api.customerWork("quotes").catch((cause) => { if (cause.status === 403) return null; throw cause; }), api.receivablesAging(agingDate)]);
-      setData({ accounts, invoices: invoices.data, quotes: quotes?.filter((quote) => quote.status === "accepted") ?? null, aging }); if (configured) setSettings(configured); else setSettings((current) => ({ ...guessSettings(accounts), ...Object.fromEntries(Object.entries(current).filter(([, id]) => id)) }));
+      // The ledger's receivable balance can include credit sales issued from Create Bill or
+      // journals, which this page does not track. Load it so the page can say so plainly.
+      const ledgerReceivableMinor = configured?.receivableAccountId ? await api.financialReports({ from: agingDate, to: agingDate }).then((report) => report.balanceSheet.assets.find((item) => item.id === configured.receivableAccountId)?.amountMinor ?? 0).catch(() => null) : null;
+      setData({ accounts, invoices: invoices.data, quotes: quotes?.filter((quote) => quote.status === "accepted") ?? null, aging, ledgerReceivableMinor }); if (configured) setSettings(configured); else setSettings((current) => ({ ...guessSettings(accounts), ...Object.fromEntries(Object.entries(current).filter(([, id]) => id)) }));
       if (selectedId) setDetail(await api.receivablesInvoice(selectedId).catch(() => null));
     } catch (cause) { setError(cause.message); }
   }, [agingDate, selectedId]);
@@ -51,6 +54,7 @@ export function ReceivablesPage() {
   return <section className="receivables-page">
     <header className="page-heading"><div><p className="eyebrow">Quote to cash</p><h1>Invoices & receivables</h1><p className="page-blurb">Issue from accepted quotes, record owner-confirmed payments, create credit notes and review overdue balances. Card processing and tax filing are outside this local workspace.</p></div><Link className="btn" to="/accounting">Open ledger</Link></header>
     {error ? <p className="auth-error" role="alert">{error}</p> : null}{notice ? <p className="notice" role="status">{notice}</p> : null}
+    {currency && data.ledgerReceivableMinor != null && data.ledgerReceivableMinor !== data.aging.totalOutstandingMinor && <p className="notice" role="status">Your books show {money(data.ledgerReceivableMinor, currency)} owed by customers on {agingDate}; invoices on this page account for {money(data.aging.totalOutstandingMinor, currency)}. The difference comes from credit sales made in Create Bill or from journals. Track and record those payments there or in Accounting.</p>}
     <div className="receivables-summary" aria-label="Receivables summary"><article><span>Outstanding</span><strong>{currency ? money(data.aging.totalOutstandingMinor, currency) : "Not configured"}</strong></article>{Object.entries(data.aging.buckets).map(([key, bucket]) => <article key={key}><span>{{ current: "Current", days1To30: "1–30 days", days31To60: "31–60 days", days61To90: "61–90 days", days91Plus: "91+ days" }[key]}</span><strong>{currency ? money(bucket.totalMinor, currency) : "—"}</strong><small>{bucket.count} invoice{bucket.count === 1 ? "" : "s"}</small></article>)}</div>
     <AgingBar buckets={data.aging.buckets} currency={currency} noun="invoice" />
     <div className="receivables-aging-actions"><label className="receivables-aging-date">Aging as of <input type="date" value={agingDate} onChange={(event) => setAgingDate(event.target.value)} /></label><button className="btn" disabled={Boolean(busy) || data.aging.totalOutstandingMinor === 0} onClick={() => run("overdue", () => api.createReceivablesOverdueTasks(agingDate), "Overdue follow-up tasks are ready.")}>{busy === "overdue" ? "Creating…" : "Create overdue tasks"}</button></div>
