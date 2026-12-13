@@ -52,11 +52,15 @@ export function IndiaBillingPage() {
     issueDate: today(),
     placeOfSupplyStateCode: "",
     settlement: "cash",
+    dueDate: localDate(30),
     customer: { name: "", address: "", gstin: "", stateCode: "" },
     notes: "",
     lines: [blankLine()],
   });
   const [templateName, setTemplateName] = useState("");
+  // Payment against a credit sale: which sale, and the payment being typed.
+  const [paying, setPaying] = useState(null);
+  const [payment, setPayment] = useState({ accountingDate: today(), amount: "", method: "cash", externalReference: "" });
   const [templateId, setTemplateId] = useState(null);
   const load = useCallback(async () => {
     setError("");
@@ -142,6 +146,7 @@ export function IndiaBillingPage() {
       () =>
         api.issueIndiaSale({
           ...bill,
+          dueDate: bill.settlement === "credit" ? bill.dueDate : undefined,
           lines,
           idempotencyKey: `bill:${crypto.randomUUID()}`,
         }),
@@ -154,6 +159,13 @@ export function IndiaBillingPage() {
         notes: "",
         lines: [blankLine()],
       }));
+  };
+  const recordPayment = async (event) => {
+    event.preventDefault();
+    let amountMinor;
+    try { amountMinor = parseAccountingAmount(payment.amount, "INR"); } catch (cause) { setError(cause.message); return; }
+    const result = await run("payment", () => api.recordIndiaSalePayment(paying.id, { ...payment, amountMinor, idempotencyKey: `bill-payment:${crypto.randomUUID()}` }), "Payment recorded.");
+    if (result) setPaying(null);
   };
   const saveTemplate = async () => {
     let lines;
@@ -428,6 +440,18 @@ export function IndiaBillingPage() {
                   <option value="credit">Credit sale</option>
                 </select>
               </label>
+              {bill.settlement === "credit" ? (
+                <label>
+                  Payment due by
+                  <input
+                    type="date"
+                    required
+                    min={bill.issueDate}
+                    value={bill.dueDate}
+                    onChange={(event) => setBill({ ...bill, dueDate: event.target.value })}
+                  />
+                </label>
+              ) : null}
               <label>
                 Place of supply (state code where the customer is)
                 <input
@@ -549,6 +573,17 @@ export function IndiaBillingPage() {
           </form>
         </>
       )}
+      {paying ? (
+        <form className="accounting-panel receivables-form" onSubmit={recordPayment}>
+          <h2>Record payment for {paying.number} · {paying.customerSnapshot.name}</h2>
+          <p className="muted">Still owed: {money(paying.outstandingMinor ?? 0, "INR")}</p>
+          <label>Date<input type="date" required min={paying.issueDate} value={payment.accountingDate} onChange={(event) => setPayment({ ...payment, accountingDate: event.target.value })} /></label>
+          <label>Amount (INR)<input required inputMode="decimal" value={payment.amount} onChange={(event) => setPayment({ ...payment, amount: event.target.value })} /></label>
+          <label>Method<select value={payment.method} onChange={(event) => setPayment({ ...payment, method: event.target.value })}><option value="cash">Cash</option><option value="bank">Bank / UPI</option><option value="external">Other</option></select></label>
+          <label>Reference{payment.method === "cash" ? " (optional)" : ""}<input required={payment.method !== "cash"} maxLength="200" value={payment.externalReference} onChange={(event) => setPayment({ ...payment, externalReference: event.target.value })} /></label>
+          <div className="brain-form-actions"><button className="btn btn-primary" disabled={Boolean(busy)}>{busy === "payment" ? "Saving…" : "Save payment"}</button><button type="button" className="btn" onClick={() => setPaying(null)}>Cancel</button></div>
+        </form>
+      ) : null}
       <section className="accounting-panel">
         <h2>Sales history</h2>
         {data.sales.length ? (
@@ -561,6 +596,7 @@ export function IndiaBillingPage() {
                   <th>Customer</th>
                   <th>Status</th>
                   <th>Total</th>
+                  <th>Still owed</th>
                   <th></th>
                 </tr>
               </thead>
@@ -572,7 +608,17 @@ export function IndiaBillingPage() {
                     <td>{sale.customerSnapshot.name}</td>
                     <td>{sale.status}</td>
                     <td>{money(sale.totals.totalMinor, "INR")}</td>
+                    <td>{sale.settlement === "credit" ? `${money(sale.outstandingMinor ?? 0, "INR")}${sale.outstandingMinor > 0 ? ` · due ${sale.dueDate}` : ""}` : "Paid"}</td>
                     <td>
+                      {sale.settlement === "credit" && sale.status === "issued" && sale.outstandingMinor > 0 ? (
+                        <button
+                          className="btn btn-quiet"
+                          aria-label={`Record payment for ${sale.number}`}
+                          onClick={() => { setPaying(sale); setPayment({ accountingDate: today(), amount: "", method: "cash", externalReference: "" }); }}
+                        >
+                          Record payment
+                        </button>
+                      ) : null}
                       <button
                         className="btn btn-quiet"
                         disabled={sale.status !== "issued"}

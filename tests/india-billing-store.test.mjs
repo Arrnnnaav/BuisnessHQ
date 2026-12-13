@@ -65,3 +65,24 @@ test("uses Indian financial-year counters and posts credit sales to receivables"
     assert.equal(march.number, "B26-27/000001"); assert.equal(april.number, "B27-28/000001"); assert.equal(ledger.listEntries(owner).data[0].lines[0].accountId, ids["1100"]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("credit sales carry a due date, take part payments to the receivable and age until paid", async () => {
+  const { root, store, ledger, ids } = await fixture(); try {
+    const input = { mode: "non_gst_invoice", issueDate: "2026-11-01", dueDate: "2026-11-30", placeOfSupplyStateCode: "", customer: { name: "Annapoorna Stores", address: "", gstin: "", stateCode: "" }, settlement: "credit", idempotencyKey: "credit-sale", notes: "", lines: [{ description: "Racks", hsnSac: "", quantity: 1, unitMinor: 10000, discountMinor: 0, gstRateBasisPoints: 0 }] };
+    await assert.rejects(() => store.issue(owner, { ...input, settlement: "cash", idempotencyKey: "cash-with-due" }), /Due date/);
+    const sale = await store.issue(owner, input); assert.equal(sale.dueDate, "2026-11-30");
+    assert.equal(store.getSale(owner, sale.id).outstandingMinor, 10000);
+    assert.equal(store.creditAging(owner, "2026-12-10").buckets.days1To30.totalMinor, 10000);
+    await assert.rejects(() => store.recordReceipt(owner, sale.id, { accountingDate: "2026-10-31", amountMinor: 100, method: "cash", idempotencyKey: "early" }), /on or after/);
+    await assert.rejects(() => store.recordReceipt(owner, sale.id, { accountingDate: "2026-11-05", amountMinor: 10001, method: "cash", idempotencyKey: "too-much" }), /more than/);
+    const paid = await store.recordReceipt(owner, sale.id, { accountingDate: "2026-11-05", amountMinor: 4000, method: "bank", externalReference: "UTR123", idempotencyKey: "part" });
+    assert.equal(paid.outstandingMinor, 6000);
+    assert.equal((await store.recordReceipt(owner, sale.id, { accountingDate: "2026-11-05", amountMinor: 4000, method: "bank", externalReference: "UTR123", idempotencyKey: "part" })).outstandingMinor, 6000, "retry is not double-counted");
+    const entry = ledger.listEntries(owner).data.at(-1);
+    assert.deepEqual(entry.lines.map(({ accountId, side, amountMinor }) => ({ accountId, side, amountMinor })), [{ accountId: ids["1000"], side: "debit", amountMinor: 4000 }, { accountId: ids["1100"], side: "credit", amountMinor: 4000 }]);
+    assert.equal(store.creditAging(owner, "2026-11-04").totalOutstandingMinor, 10000, "payments after the aging date are not counted");
+    assert.equal(store.creditAging(owner, "2026-12-10").totalOutstandingMinor, 6000);
+    await store.recordReceipt(owner, sale.id, { accountingDate: "2026-11-20", amountMinor: 6000, method: "cash", idempotencyKey: "rest" });
+    assert.equal(store.creditAging(owner, "2026-12-10").totalOutstandingMinor, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

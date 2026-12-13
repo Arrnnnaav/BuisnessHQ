@@ -569,6 +569,8 @@ async function handleRequest(req, res) {
     if (indiaTemplateRoute && req.method === "DELETE") { const result = await indiaBilling.deleteTemplate(user.id, decodeURIComponent(indiaTemplateRoute[1])); return json(res, auditSavedAction(audit, { action: "india-billing.template-deleted", ownerId: user.id, templateId: result.id }, result)); }
     if (url.pathname === "/api/india-billing/sales" && req.method === "GET") return json(res, indiaBilling.listSales(user.id));
     if (url.pathname === "/api/india-billing/sales" && req.method === "POST") { const result = await indiaBilling.issue(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.sale-issued", ownerId: user.id, saleId: result.id, journalId: result.ledgerJournalId }, result), 201); }
+    const indiaReceiptRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)\/receipts$/);
+    if (indiaReceiptRoute && req.method === "POST") { const result = await indiaBilling.recordReceipt(user.id, decodeURIComponent(indiaReceiptRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.payment-recorded", ownerId: user.id, saleId: result.id }, result), 201); }
     const indiaSaleRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)(?:\/(print))?$/);
     if (indiaSaleRoute && req.method === "GET") { const sale = indiaBilling.getSale(user.id, decodeURIComponent(indiaSaleRoute[1])); if (!sale) return json(res, { error: "Sale not found" }, 404); if (!indiaSaleRoute[2]) return json(res, sale); const output = printableIndiaBill(sale); audit.record({ action: "india-billing.sale-printed", ownerId: user.id, saleId: sale.id }); res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${sale.number.replace("/", "-")}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return; }
 
@@ -584,7 +586,13 @@ async function handleRequest(req, res) {
       const integer = (name, fallback) => { const value = url.searchParams.get(name); if (value === null) return fallback; if (!/^\d+$/.test(value)) throw new Error(`${name} must be a nonnegative whole number`); return Number(value); };
       return json(res, receivables.listInvoices(user.id, { cursor: integer("cursor", 0), limit: integer("limit", 100) }));
     }
-    if (url.pathname === "/api/receivables/aging" && req.method === "GET") return json(res, receivables.aging(user.id, { asOf: url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10) }));
+    if (url.pathname === "/api/receivables/aging" && req.method === "GET") {
+      // Credit sales from Create Bill are money owed too: add them to the invoice aging so the
+      // Invoices page totals agree with the receivable balance in the books.
+      const asOf = url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10); const aging = receivables.aging(user.id, { asOf }); const bills = indiaBilling.creditAging(user.id, asOf);
+      for (const [key, bucket] of Object.entries(bills.buckets)) { aging.buckets[key].count += bucket.count; aging.buckets[key].totalMinor += bucket.totalMinor; }
+      return json(res, { ...aging, currency: aging.currency ?? (bills.totalOutstandingMinor ? ledger.trialBalance(user.id).functionalCurrency : null), totalOutstandingMinor: aging.totalOutstandingMinor + bills.totalOutstandingMinor, billsOutstandingMinor: bills.totalOutstandingMinor });
+    }
     if (url.pathname === "/api/receivables/overdue-tasks" && req.method === "POST") {
       const input = await body(req); const asOf = input.asOf; const cycle = typeof asOf === "string" ? asOf.slice(0, 7) : "";
       const overdue = receivables.overdueInvoices(user.id, { asOf }); const created = [];

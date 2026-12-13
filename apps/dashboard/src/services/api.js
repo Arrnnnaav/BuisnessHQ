@@ -136,6 +136,7 @@ export const api = {
   deleteIndiaBillTemplate: (id) => request(`/api/india-billing/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
   indiaSales: () => request("/api/india-billing/sales"),
   issueIndiaSale: (input) => request("/api/india-billing/sales", { method: "POST", body: input }),
+  recordIndiaSalePayment: (id, input) => request(`/api/india-billing/sales/${encodeURIComponent(id)}/receipts`, { method: "POST", body: input }),
   printableIndiaSale: (id) => requestText(`/api/india-billing/sales/${encodeURIComponent(id)}/print`),
   profile: () => request("/api/profile"),
   updateProfile: (input) => request("/api/profile", { method: "PUT", body: input }),

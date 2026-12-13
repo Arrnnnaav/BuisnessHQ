@@ -122,3 +122,23 @@ test("recovers a staged payment reversal after an interrupted ledger reversal", 
     assert.equal(payables.getBill(owner, bill.id).outstandingMinor, 25000); assert.equal(payables.billDetail(owner, bill.id).payments[0].reversal.status, "posted");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("posts GST included in a supplier bill to input credit and the rest to the bill's own expense account", async () => {
+  const { root, ledger, payables, ids, supplier } = await fixture();
+  try {
+    const itc = await ledger.createAccount(owner, { code: "1200", name: "GST input credit", type: "asset" });
+    const rent = await ledger.createAccount(owner, { code: "6100", name: "Rent", type: "expense" });
+    await assert.rejects(() => payables.recordBill(owner, billInput(supplier.id, { taxMinor: 3600 })), /GST input credit account/);
+    await payables.configure(owner, { payableAccountId: ids["2000"], expenseAccountId: ids["5000"], settlementAccountId: ids["1000"], inputTaxAccountId: itc.id });
+    await assert.rejects(() => payables.recordBill(owner, billInput(supplier.id, { taxMinor: 25000 })), /less than the bill total/);
+    await assert.rejects(() => payables.recordBill(owner, billInput(supplier.id, { expenseAccountId: ids["2000"] })), /expense account/);
+    const bill = await payables.recordBill(owner, billInput(supplier.id, { lines: [{ description: "Shop rent", amountMinor: 23600 }], taxMinor: 3600, expenseAccountId: rent.id }));
+    assert.equal(bill.totalMinor, 23600); assert.equal(bill.outstandingMinor, 23600);
+    const entry = ledger.listEntries(owner).data.find((item) => item.id === bill.ledgerJournalId);
+    assert.deepEqual(entry.lines.map(({ accountId, side, amountMinor }) => ({ accountId, side, amountMinor })), [
+      { accountId: rent.id, side: "debit", amountMinor: 20000 },
+      { accountId: itc.id, side: "debit", amountMinor: 3600 },
+      { accountId: ids["2000"], side: "credit", amountMinor: 23600 },
+    ]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
