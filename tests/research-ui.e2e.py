@@ -35,7 +35,15 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
             page = browser.new_page(timezone_id="America/Los_Angeles")
             pending_dialog = []
             dialog_errors = []
+            def settle_dialog(timeout_ms=5000):
+                # A dialog raised by navigation (e.g. browser back) can arrive just after the
+                # action returns on a slow machine; keep the event loop running until it does.
+                waited = 0
+                while pending_dialog and waited < timeout_ms:
+                    page.wait_for_timeout(100)
+                    waited += 100
             def expect_dialog(handler):
+                settle_dialog()
                 assert not pending_dialog, "A previously expected dialog did not appear"
                 def wrapped(dialog):
                     pending_dialog.clear()
@@ -935,6 +943,7 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
             page.get_by_role("button", name="Return to sign in", exact=True).click()
             page.get_by_role("button", name="Sign in", exact=True).click()
             page.get_by_role("link", name="Settings", exact=True).wait_for()
+            settle_dialog()
             assert not pending_dialog, "An expected dialog did not appear"
             assert not dialog_errors, dialog_errors
             assert not page_errors, page_errors
