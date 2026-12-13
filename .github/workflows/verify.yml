@@ -43,7 +43,11 @@ jobs:
       - run: npm run build:dashboard
       - run: npm test
       - run: npm run release:check
-      - run: npm audit --audit-level=moderate
+      # Shipped runtime dependencies: block on any moderate+ advisory.
+      - run: npm audit --omit=dev --audit-level=moderate
+      # Build and lint tools: block on high+. The remaining moderate glob advisories come
+      # from electron-builder 26.18 (@electron/asar 3) and eslint 8 with no upstream fix yet.
+      - run: npm audit --audit-level=high
 
   desktop:
     needs: [secrets, app]
@@ -106,7 +110,11 @@ jobs:
         run: python tests/customer-sync-ui.e2e.py --packaged --electron
       - run: python tests/desktop-unsaved-close.e2e.py
       - run: python tests/draft-guard-ui.e2e.py --packaged
-      - run: npm audit --audit-level=moderate
+      # Shipped runtime dependencies: block on any moderate+ advisory.
+      - run: npm audit --omit=dev --audit-level=moderate
+      # Build and lint tools: block on high+. The remaining moderate glob advisories come
+      # from electron-builder 26.18 (@electron/asar 3) and eslint 8 with no upstream fix yet.
+      - run: npm audit --audit-level=high
       - name: Check test artifact files
         shell: pwsh
         run: |
