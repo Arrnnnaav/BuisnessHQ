@@ -136,7 +136,14 @@ try:
         page.get_by_label("Quantity 1").fill("1")
         page.get_by_label("Unit price 1").fill("2500")
         page.get_by_role("button", name="Save", exact=True).click()
-        page.locator("article", has=page.get_by_role("heading", name="Portable Quote")).wait_for()
+        try:
+            page.locator("article", has=page.get_by_role("heading", name="Portable Quote")).wait_for()
+        except Exception:
+            # CI-only failure so far: print what the page shows so the cause is in the log.
+            print("Quote diagnostic URL:", page.url, flush=True)
+            print("Quote diagnostic alerts:", page.locator("[role=alert]").all_inner_texts(), flush=True)
+            print("Quote diagnostic headings:", page.get_by_role("heading").all_inner_texts()[:20], flush=True)
+            raise
         assert (profile / "data" / "auth.json").is_file(), "portable app must keep its workspace in the isolated user profile"
         stop(process, browser, page)
 
