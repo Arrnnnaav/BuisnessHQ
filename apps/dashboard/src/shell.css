@@ -827,4 +827,5 @@ summary:focus-visible, [tabindex]:focus-visible, .home-kpi:focus-visible { outli
 /* Keep focused fields clear of the floating Assistant button. */
 html { scroll-padding-bottom: 96px; }
 /* Long app names must shrink (ellipsis) instead of widening the sidebar past its edge. */
-.sidebar nav, .sidebar .nav-section, .sidebar .nav-group-items, .sidebar .nav-title { min-width: 0; }
+/* Vertical sidebar only: in the narrow-screen horizontal strip, shrinking groups made them overlap. */
+@media (min-width: 601px) { .sidebar nav, .sidebar .nav-section, .sidebar .nav-group-items, .sidebar .nav-title { min-width: 0; } }

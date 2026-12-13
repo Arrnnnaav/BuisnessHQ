@@ -143,6 +143,8 @@ try:
             print("Quote diagnostic URL:", page.url, flush=True)
             print("Quote diagnostic alerts:", page.locator("[role=alert]").all_inner_texts(), flush=True)
             print("Quote diagnostic headings:", page.get_by_role("heading").all_inner_texts()[:20], flush=True)
+            print("Quote diagnostic form:", page.evaluate("""() => [...document.querySelectorAll('form')].map((form) => ({ valid: form.checkValidity(), invalid: [...form.elements].filter((el) => el.willValidate && !el.checkValidity()).map((el) => `${el.closest('label')?.innerText?.split('\\n')[0] ?? el.name}: ${el.validationMessage} [${el.value}]`) }))"""), flush=True)
+            print("Quote diagnostic text:", page.locator("main").inner_text()[:1500].replace("\n", " | "), flush=True)
             raise
         assert (profile / "data" / "auth.json").is_file(), "portable app must keep its workspace in the isolated user profile"
         stop(process, browser, page)
