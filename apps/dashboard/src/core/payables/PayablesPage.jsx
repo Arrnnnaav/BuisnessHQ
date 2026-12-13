@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { localDate } from "../local-date.js";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
 import { formatAccountingMoney as money, parseAccountingAmount as minorAmount } from "../accounting/accounting-money.js";
 import { AgingBar } from "../../components/charts/MoneyCharts.jsx";
 
-const localDate = (offset = 0) => { const value = new Date(); value.setDate(value.getDate() + offset); return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`; };
 const emptySupplier = { name: "", gstin: "", email: "", phone: "", address: "", paymentTermsDays: 30 };
 const emptyBill = () => ({ supplierId: "", invoiceReference: "", issueDate: localDate(), dueDate: localDate(30), description: "", amount: "", notes: "", paidNow: false, paymentMethod: "bank", paymentReference: "" });
 

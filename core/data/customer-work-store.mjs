@@ -14,7 +14,7 @@ import { customerVerificationCode } from "../sync/customer-pair-verification.mjs
 
 const KINDS = new Set(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"]);
 const STATES = { leads: ["new", "qualified", "proposal", "won", "lost"], appointments: ["planned", "confirmed", "completed", "cancelled"], projects: ["planned", "active", "complete", "archived"] };
-const LEAD_SOURCES = new Set(["unknown", "website", "referral", "ads", "walk_in", "phone", "partner", "other"]);
+const LEAD_SOURCES = new Set(["unknown", "website", "referral", "ads", "walk_in", "phone", "partner", "instagram", "whatsapp", "facebook", "other"]);
 const ACTIVITY_TYPES = new Set(["note", "call", "email", "meeting"]);
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const text = (value, name, max = 200, required = false) => {
@@ -25,6 +25,8 @@ const text = (value, name, max = 200, required = false) => {
 const date = (value) => {
   if (!value) return null;
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) fail("Invalid due date");
+  // A stray extra digit typed into a date field produced year 12026 on a saved quote.
+  const year = new Date(value).getUTCFullYear(); if (year < 2000 || year > 2099) fail("Date must be between the years 2000 and 2099");
   return new Date(value).toISOString();
 };
 const calendarDate = (value) => {

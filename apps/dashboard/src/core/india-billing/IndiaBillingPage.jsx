@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { localDate } from "../local-date.js";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
 import {
@@ -6,7 +7,7 @@ import {
   parseAccountingAmount,
 } from "../accounting/accounting-money.js";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDate();
 const blankLine = () => ({
   description: "",
   hsnSac: "",
@@ -15,6 +16,10 @@ const blankLine = () => ({
   discount: "0",
   gstRate: "18",
 });
+// GST state codes (two digits), offered as suggestions so owners pick "27 Maharashtra"
+// instead of having to know the code.
+const GST_STATES = [["01","Jammu and Kashmir"],["02","Himachal Pradesh"],["03","Punjab"],["04","Chandigarh"],["05","Uttarakhand"],["06","Haryana"],["07","Delhi"],["08","Rajasthan"],["09","Uttar Pradesh"],["10","Bihar"],["11","Sikkim"],["12","Arunachal Pradesh"],["13","Nagaland"],["14","Manipur"],["15","Mizoram"],["16","Tripura"],["17","Meghalaya"],["18","Assam"],["19","West Bengal"],["20","Jharkhand"],["21","Odisha"],["22","Chhattisgarh"],["23","Madhya Pradesh"],["24","Gujarat"],["26","Dadra and Nagar Haveli and Daman and Diu"],["27","Maharashtra"],["29","Karnataka"],["30","Goa"],["31","Lakshadweep"],["32","Kerala"],["33","Tamil Nadu"],["34","Puducherry"],["35","Andaman and Nicobar Islands"],["36","Telangana"],["37","Andhra Pradesh"],["38","Ladakh"],["97","Other territory"]];
+const customerLabels = { name: "Customer name", address: "Customer address", gstin: "Customer GSTIN (if registered)", stateCode: "Customer state code (2 digits)" };
 const accountFields = [
   ["settlementAccountId", "Cash / settlement", "asset"],
   ["receivableAccountId", "Accounts receivable", "asset"],
@@ -63,6 +68,13 @@ export function IndiaBillingPage() {
         api.accountingAccounts({ includeInactive: false }),
       ]);
       setData({ settings, templates, sales: sales.data, accounts });
+      if (!settings) {
+        // First setup: pre-select accounts whose names match each box (the INR starter
+        // accounts include CGST/SGST/IGST/cess payable). The owner can still change them.
+        const pick = (type, pattern) => accounts.find((item) => item.type === type && pattern.test(item.name))?.id;
+        const guesses = { settlementAccountId: pick("asset", /\bcash\b/i), receivableAccountId: pick("asset", /receivable/i), revenueAccountId: pick("revenue", /sales|revenue/i), cgstAccountId: pick("liability", /\bcgst\b/i), sgstAccountId: pick("liability", /\bsgst\b/i), igstAccountId: pick("liability", /\bigst\b/i), cessAccountId: pick("liability", /\bcess\b/i) };
+        setConfig((current) => ({ ...current, accounts: Object.fromEntries(Object.entries(guesses).filter(([, id]) => id)) }));
+      }
       if (settings) {
         setConfig(settings);
         setBill((current) => ({
@@ -219,6 +231,7 @@ export function IndiaBillingPage() {
     );
   return (
     <section className="billing-page">
+      <datalist id="gst-states">{GST_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</datalist>
       <header className="page-heading">
         <div>
           <p className="eyebrow">India sales</p>
@@ -257,12 +270,13 @@ export function IndiaBillingPage() {
                     legalName: "Legal / trade name",
                     address: "Address",
                     gstin: "GSTIN (optional)",
-                    stateCode: "State code",
+                    stateCode: "Your state code (2 digits, e.g. 27 Maharashtra)",
                     phone: "Phone",
                     email: "Email",
                   }[key]
                 }
                 <input
+                  list={key === "stateCode" ? "gst-states" : undefined}
                   required={["legalName", "address", "stateCode"].includes(key)}
                   maxLength={key === "gstin" ? 15 : 500}
                   value={value}
@@ -415,8 +429,9 @@ export function IndiaBillingPage() {
                 </select>
               </label>
               <label>
-                Place of supply code
+                Place of supply (state code where the customer is)
                 <input
+                  list="gst-states"
                   required={bill.mode === "gst_tax_invoice"}
                   maxLength="2"
                   value={bill.placeOfSupplyStateCode}
@@ -430,8 +445,9 @@ export function IndiaBillingPage() {
               </label>
               {Object.entries(bill.customer).map(([key, value]) => (
                 <label key={key}>
-                  Customer {key}
+                  {customerLabels[key]}
                   <input
+                    list={key === "stateCode" ? "gst-states" : undefined}
                     required={key === "name"}
                     maxLength="500"
                     value={value}
@@ -466,7 +482,7 @@ export function IndiaBillingPage() {
                   <legend>Item {index + 1}</legend>
                   {[
                     ["description", "Description"],
-                    ["hsnSac", "HSN/SAC"],
+                    ["hsnSac", "HSN/SAC code (ask your CA if unsure)"],
                     ["quantity", "Quantity"],
                     ["unitPrice", "Unit price ₹"],
                     ["discount", "Discount ₹"],

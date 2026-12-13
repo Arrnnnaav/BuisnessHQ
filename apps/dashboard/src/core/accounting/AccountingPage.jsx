@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { localDate } from "../local-date.js";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
+import { starterAccounts } from "./starter-accounts.js";
 import { formatAccountingMoney as money, parseAccountingAmount as minorAmount } from "./accounting-money.js";
 
-const STARTER_ACCOUNTS = [
-  { code: "1000", name: "Cash", type: "asset" }, { code: "1100", name: "Accounts receivable", type: "asset" },
-  { code: "2000", name: "Accounts payable", type: "liability" }, { code: "3000", name: "Owner equity", type: "equity" },
-  { code: "4000", name: "Sales", type: "revenue" }, { code: "5000", name: "Cost of goods sold", type: "expense" },
-  { code: "6000", name: "Operating expenses", type: "expense" },
-];
-const localDate = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 
 export function AccountingPage() {
   const [data, setData] = useState(null); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState("");
@@ -34,7 +29,7 @@ export function AccountingPage() {
   };
   if (!data) return <div className="empty-state" role={error ? "alert" : "status"}><h2>{error ? "Accounting is unavailable" : "Loading accounting…"}</h2><p>{error || "Reading the local ledger and verifying its history."}</p>{error ? <button className="btn btn-primary" onClick={load}>Retry</button> : null}</div>;
   const currency = data.balance.functionalCurrency || data.profile.currency;
-  if (!data.integrity.valid) return <section className="accounting-page"><header className="page-heading"><div><p className="eyebrow">Financial records</p><h1>Accounting</h1><p className="page-blurb">Start a local double-entry ledger. Its functional currency cannot change after the first posting.</p></div></header>{error ? <p className="auth-error" role="alert">{error}</p> : null}<div className="empty-state"><h2>{data.profile.currency ? `Create the ${data.profile.currency} ledger` : "Set your business currency first"}</h2><p>{data.profile.currency ? "Use a practical starter chart for cash, receivables, payables, equity, sales and expenses. You can add accounts later." : "Accounting needs one functional currency before it can safely record money."}</p>{data.profile.currency ? <button className="btn btn-primary" disabled={Boolean(busy)} onClick={() => run("initialize", () => api.initializeAccounting(STARTER_ACCOUNTS), "Accounting ledger created.")}>{busy === "initialize" ? "Creating…" : "Create accounting ledger"}</button> : <Link className="btn btn-primary" to="/business-profile">Set business currency</Link>}</div></section>;
+  if (!data.integrity.valid) return <section className="accounting-page"><header className="page-heading"><div><p className="eyebrow">Financial records</p><h1>Accounting</h1><p className="page-blurb">Start a local double-entry ledger. Its functional currency cannot change after the first posting.</p></div></header>{error ? <p className="auth-error" role="alert">{error}</p> : null}<div className="empty-state"><h2>{data.profile.currency ? `Create the ${data.profile.currency} ledger` : "Set your business currency first"}</h2><p>{data.profile.currency ? "Use a practical starter chart for cash, receivables, payables, equity, sales and expenses. You can add accounts later." : "Accounting needs one functional currency before it can safely record money."}</p>{data.profile.currency ? <button className="btn btn-primary" disabled={Boolean(busy)} onClick={() => run("initialize", () => api.initializeAccounting(starterAccounts(data.profile.currency)), "Accounting ledger created.")}>{busy === "initialize" ? "Creating…" : "Create accounting ledger"}</button> : <Link className="btn btn-primary" to="/business-profile">Set business currency</Link>}</div></section>;
   const submitJournal = async (event) => { event.preventDefault(); let amountMinor; try { amountMinor = minorAmount(journal.amount, currency); } catch (cause) { setError(cause.message); return; } if (journal.debitAccountId === journal.creditAccountId) return setError("Debit and credit accounts must be different."); const ok = await run("journal", () => api.postAccountingEntry({ accountingDate: journal.accountingDate, description: journal.description, sourceReference: "manual-journal", idempotencyKey: `manual:${crypto.randomUUID()}`, lines: [{ accountId: journal.debitAccountId, side: "debit", amountMinor }, { accountId: journal.creditAccountId, side: "credit", amountMinor }] }), "Journal posted."); if (ok) setJournal((current) => ({ ...current, description: "", amount: "" })); };
   const submitAccount = async (event) => { event.preventDefault(); const ok = await run("account", () => api.createAccountingAccount(account), "Account added."); if (ok) setAccount({ code: "", name: "", type: "expense" }); };
   const submitClosing = async (event) => { event.preventDefault(); const ok = await run("closing", () => api.lockAccountingPeriod(closing), "Accounting period locked."); if (ok) setClosing({ from: "", to: "", reason: "" }); };

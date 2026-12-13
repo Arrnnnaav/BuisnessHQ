@@ -13,7 +13,7 @@
 }
 .chart-frame { position: relative; overflow-x: auto; }
 /* Below ~560px the labels would shrink past legible, so the plot scrolls instead. */
-.chart svg { display: block; width: 100%; min-width: 560px; height: auto; overflow: visible; }
+.chart svg { display: block; width: 100%; min-width: 420px; height: auto; overflow: visible; }
 .chart-axis text, .chart-axis-label { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart-grid { stroke: var(--grid); stroke-width: 1; }
 .chart-baseline { stroke: var(--baseline); stroke-width: 1; }

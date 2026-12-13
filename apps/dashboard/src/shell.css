@@ -150,7 +150,7 @@ h3 { font-weight: 600; }
 
 .card { border-radius: 18px; box-shadow: 0 8px 30px rgb(0 0 0 / 5%); }
 input, select, textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; padding: 10px 12px; }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid rgb(7 95 120 / 35%); outline-offset: 2px; border-color: var(--blue); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-color: var(--blue); }
 
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 24px; }
 .page-heading .eyebrow { margin-bottom: 6px; }
@@ -210,9 +210,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .danger-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px; }
 
 @media (max-width: 900px) {
-  .sidebar { width: 76px; }
-  .sidebar .brand div, .nav-title, .nav-section-label, .nav-flag, .sidebar-footer { display: none; }
-  .nav-section-folded .nav-group-items { display: block; }
+  /* 200% zoom on a laptop lands here. Keep icons and names visible: an icon-only rail left
+     low-vision keyboard users tabbing through unlabeled boxes. */
+  .sidebar { width: 184px; }
+  .sidebar .nav-icon { display: inline-block; }
+  .sidebar .nav-title, .sidebar .brand div { display: block; }
+  .sidebar .nav-section-label { display: revert; }
   main { padding: 30px 28px; }
   .plugin-header, .danger-row { flex-direction: column; align-items: flex-start; }
   .form-grid { grid-template-columns: 1fr 1fr; }
@@ -815,3 +818,13 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
   .bankrec-date { grid-column: 1 / -1; }
   .bankrec-action { justify-content: flex-start; }
 }
+
+/* CRM: day-to-day work first, occasional setup below a plain heading. */
+.crm-more-heading { margin: 12px 0 -4px; font-size: 16px; color: var(--muted); }
+.crm-quote-link { color: var(--blue); font-size: 13px; width: fit-content; }
+/* One solid, 3:1+ focus ring everywhere (summary, chart frame, tiles fell back to faint defaults). */
+summary:focus-visible, [tabindex]:focus-visible, .home-kpi:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+/* Keep focused fields clear of the floating Assistant button. */
+html { scroll-padding-bottom: 96px; }
+/* Long app names must shrink (ellipsis) instead of widening the sidebar past its edge. */
+.sidebar nav, .sidebar .nav-section, .sidebar .nav-group-items, .sidebar .nav-title { min-width: 0; }

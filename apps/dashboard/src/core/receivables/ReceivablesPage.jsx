@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { localDate } from "../local-date.js";
+import { starterAccounts } from "../accounting/starter-accounts.js";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
 import { formatAccountingMoney as money, parseAccountingAmount as minorAmount } from "../accounting/accounting-money.js";
 import { AgingBar } from "../../components/charts/MoneyCharts.jsx";
+const guessSettings = (accounts) => { const pick = (type, pattern) => accounts.find((item) => item.isActive !== false && item.type === type && pattern.test(item.name))?.id ?? ""; return { receivableAccountId: pick("asset", /receivable/i), revenueAccountId: pick("revenue", /sales|revenue/i), settlementAccountId: pick("asset", /\bcash\b|\bbank\b/i) }; };
 
-const localDate = (offset = 0) => { const date = new Date(); date.setDate(date.getDate() + offset); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
 const emptyIssue = () => ({ quoteId: "", issueDate: localDate(), dueDate: localDate(30) });
 
 export function ReceivablesPage() {
@@ -18,7 +20,7 @@ export function ReceivablesPage() {
     setError("");
     try {
       const [accounts, configured, invoices, quotes, aging] = await Promise.all([api.accountingAccounts({ includeInactive: true }), api.receivablesSettings(), api.receivablesInvoices(), api.customerWork("quotes").catch((cause) => { if (cause.status === 403) return null; throw cause; }), api.receivablesAging(agingDate)]);
-      setData({ accounts, invoices: invoices.data, quotes: quotes?.filter((quote) => quote.status === "accepted") ?? null, aging }); if (configured) setSettings(configured);
+      setData({ accounts, invoices: invoices.data, quotes: quotes?.filter((quote) => quote.status === "accepted") ?? null, aging }); if (configured) setSettings(configured); else setSettings((current) => ({ ...guessSettings(accounts), ...Object.fromEntries(Object.entries(current).filter(([, id]) => id)) }));
       if (selectedId) setDetail(await api.receivablesInvoice(selectedId).catch(() => null));
     } catch (cause) { setError(cause.message); }
   }, [agingDate, selectedId]);
@@ -27,6 +29,17 @@ export function ReceivablesPage() {
   const active = useMemo(() => data?.accounts.filter((account) => account.isActive) ?? [], [data]);
   const run = async (name, operation, message) => { setBusy(name); setError(""); setNotice(""); try { const result = await operation(); setNotice(message); await load(); return result; } catch (cause) { setError(cause.message); return null; } finally { setBusy(""); } };
   const openInvoice = async (id) => { setSelectedId(id); setError(""); try { setDetail(await api.receivablesInvoice(id)); } catch (cause) { setError(cause.message); } };
+  // One click for owners who just want to send an invoice: create the starter ledger in the
+  // business currency and map Cash / Accounts receivable / Sales. Accounting stays available
+  // for anyone who wants to choose accounts by hand.
+  const quickSetup = () => run("quick", async () => {
+    const profile = await api.profile();
+    if (!/^[A-Z]{3}$/.test(profile?.currency ?? "")) throw new Error("Save your business currency in Business Profile first.");
+    await api.initializeAccounting(starterAccounts(profile.currency));
+    const mapping = guessSettings(await api.accountingAccounts({ includeInactive: false }));
+    if (!mapping.receivableAccountId || !mapping.revenueAccountId || !mapping.settlementAccountId) throw new Error("Accounting was created, but the invoice accounts could not be chosen. Pick them below.");
+    await api.configureReceivables(mapping);
+  }, "Invoices are ready. Cash, Accounts receivable and Sales are set up.");
   const submitSettings = (event) => { event.preventDefault(); run("settings", () => api.configureReceivables(settings), "Receivables accounts saved."); };
   const submitIssue = async (event) => { event.preventDefault(); const result = await run("issue", () => api.issueInvoiceFromQuote(issue.quoteId, { issueDate: issue.issueDate, dueDate: issue.dueDate, idempotencyKey: `invoice:${issue.quoteId}` }), "Invoice issued and posted to the ledger."); if (result) { setIssue(emptyIssue()); await openInvoice(result.id); } };
   const submitPayment = async (event) => { event.preventDefault(); let amountMinor; try { amountMinor = minorAmount(payment.amount, currency); } catch (cause) { setError(cause.message); return; } const result = await run("payment", () => api.recordReceivablePayment(selectedId, { ...payment, amountMinor, idempotencyKey: `payment:${crypto.randomUUID()}` }), "Payment recorded."); if (result) { setPayment({ accountingDate: localDate(), amount: "", method: "bank", externalReference: "" }); await openInvoice(selectedId); } };
@@ -41,7 +54,7 @@ export function ReceivablesPage() {
     <div className="receivables-summary" aria-label="Receivables summary"><article><span>Outstanding</span><strong>{currency ? money(data.aging.totalOutstandingMinor, currency) : "Not configured"}</strong></article>{Object.entries(data.aging.buckets).map(([key, bucket]) => <article key={key}><span>{{ current: "Current", days1To30: "1–30 days", days31To60: "31–60 days", days61To90: "61–90 days", days91Plus: "91+ days" }[key]}</span><strong>{currency ? money(bucket.totalMinor, currency) : "—"}</strong><small>{bucket.count} invoice{bucket.count === 1 ? "" : "s"}</small></article>)}</div>
     <AgingBar buckets={data.aging.buckets} currency={currency} noun="invoice" />
     <div className="receivables-aging-actions"><label className="receivables-aging-date">Aging as of <input type="date" value={agingDate} onChange={(event) => setAgingDate(event.target.value)} /></label><button className="btn" disabled={Boolean(busy) || data.aging.totalOutstandingMinor === 0} onClick={() => run("overdue", () => api.createReceivablesOverdueTasks(agingDate), "Overdue follow-up tasks are ready.")}>{busy === "overdue" ? "Creating…" : "Create overdue tasks"}</button></div>
-    {!active.length ? <div className="empty-state"><h2>Create accounting first</h2><p>Invoices need active receivable, revenue and settlement accounts.</p><Link className="btn btn-primary" to="/accounting">Set up accounting</Link></div> : <div className="receivables-grid">
+    {!active.length ? <div className="empty-state"><h2>Set up invoices</h2><p>One click creates simple accounts for this business (cash, money owed to you, sales) so invoices and payments are recorded for you.</p><div className="brain-form-actions"><button className="btn btn-primary" type="button" disabled={Boolean(busy)} onClick={quickSetup}>{busy === "quick" ? "Setting up…" : "Set up invoices for me"}</button><Link className="btn" to="/accounting">Choose accounts myself</Link></div></div> : <div className="receivables-grid">
       <section className="accounting-panel"><h2>Posting accounts</h2><p className="muted">These mappings are checked again before every financial record.</p><form className="receivables-form" onSubmit={submitSettings}><label>Accounts receivable<select required value={settings.receivableAccountId} onChange={(event) => setSettings({ ...settings, receivableAccountId: event.target.value })}><option value="">Choose asset account</option>{active.filter((item) => item.type === "asset").map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label><label>Sales revenue<select required value={settings.revenueAccountId} onChange={(event) => setSettings({ ...settings, revenueAccountId: event.target.value })}><option value="">Choose revenue account</option>{active.filter((item) => item.type === "revenue").map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label><label>Default settlement<select required value={settings.settlementAccountId} onChange={(event) => setSettings({ ...settings, settlementAccountId: event.target.value })}><option value="">Choose asset account</option>{active.filter((item) => item.type === "asset").map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label><button className="btn" disabled={Boolean(busy)}>{busy === "settings" ? "Saving…" : "Save mappings"}</button></form></section>
       <section className="accounting-panel"><h2>Issue accepted quote</h2><p className="muted">The approved customer, seller, lines and total become an immutable invoice snapshot.</p>{data.quotes === null && <p className="notice">Invoices are issued from accepted quotes. <Link to="/marketplace">Turn on Quotations</Link> to create and accept quotes first.</p>}<form className="receivables-form" onSubmit={submitIssue}><label>Accepted quote<select required disabled={!configured} value={issue.quoteId} onChange={(event) => setIssue({ ...issue, quoteId: event.target.value })}><option value="">Choose quote</option>{unbilled.map((quote) => <option key={quote.id} value={quote.id}>{quote.title} · {money(quote.totalMinor, quote.currency)}</option>)}</select></label><label>Issue date<input required type="date" value={issue.issueDate} onChange={(event) => setIssue({ ...issue, issueDate: event.target.value })} /></label><label>Due date<input required type="date" value={issue.dueDate} onChange={(event) => setIssue({ ...issue, dueDate: event.target.value })} /></label><button className="btn btn-primary" disabled={Boolean(busy) || !configured}>{busy === "issue" ? "Issuing…" : "Issue invoice"}</button></form>{!unbilled.length ? <p className="muted">No accepted, unbilled quotes are ready.</p> : null}</section>
     </div>}
