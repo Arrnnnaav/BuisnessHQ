@@ -55,7 +55,7 @@
     "install": "node scripts/install.js",
     "uninstall": "node scripts/uninstall.js",
     "update": "node scripts/update.js",
-    "healthCheck": "node scripts/health-check.js
+    "healthCheck": "node scripts/health-check.js"
   },
   "assets": {
     "icon": "/assets/icons/email-integration.svg",

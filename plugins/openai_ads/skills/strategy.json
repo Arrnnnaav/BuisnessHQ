@@ -1,0 +1,32 @@
+{
+  "id": "openai-ads-strategy",
+  "name": "OpenAI Ads Strategy Development",
+  "description": "Develop comprehensive advertising strategy for OpenAI Ads platform",
+  "capabilities": ["openai_ads.strategy"],
+  "inputs": {
+    "businessContext": "object",
+    "objectives": "string[]",
+    "targetAudience": "object",
+    "budget": "object",
+    "constraints": "object"
+  },
+  "outputs": {
+    "strategyBrief": "object"
+  },
+  "steps": [
+    "analyze_business_context",
+    "define_objectives",
+    "identify_target_audience_segments",
+    "determine_conversation_contexts",
+    "allocate_budget_across_funnel",
+    "define_bidding_strategy",
+    "set_kpi_targets",
+    "create_timeline"
+  ],
+  "guardrails": [
+    "never_invent_pricing",
+    "only_use_verified_facts",
+    "comply_with_ad_policies",
+    "respect_budget_constraints"
+  ]
+}

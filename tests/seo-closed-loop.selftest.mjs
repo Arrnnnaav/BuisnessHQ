@@ -18,6 +18,7 @@ assert.equal(verification.passed, true); experiment = experiments.transition(exp
 const calls = []; const connector = new WordPressStagingConnector({ siteUrl: "https://staging.example.com", username: "connector", applicationPassword: "secret", fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify({ id: 99, status: "draft" }), { status: 201 }); } });
 await connector.createDraft({ tenantId: "tenant-1", experimentId: experiment.id, sourcePageId: 42, payload: proposal.proposed });
 assert.equal(JSON.parse(calls[0].options.body).status, "draft"); assert.match(calls[0].options.headers.authorization, /^Basic /);
+assert.equal(calls[0].options.redirect, "error", "staging requests must not follow redirects with credentials");
 const oauth = new SearchConsoleOAuth({ fetchImpl: async () => new Response(JSON.stringify({ access_token: "access", refresh_token: "refresh", expires_in: 3600, scope: "https://www.googleapis.com/auth/webmasters.readonly" }), { status: 200 }) });
 const authUrl = new URL(oauth.begin({ ownerId: "tenant-1", clientId: "client", clientSecret: "secret", redirectUri: "http://localhost/callback", siteUrl: "https://example.com/" }));
 assert.equal(authUrl.searchParams.get("scope"), "https://www.googleapis.com/auth/webmasters.readonly");

@@ -47,7 +47,7 @@ function Section({ label, items, badges }) {
   );
 }
 
-export function Sidebar({ navigation, badges, company = "ABizCreator" }) {
+export function Sidebar({ navigation, badges, company = "BusinessOS" }) {
   const { core, plugins, platform, loading, error } = navigation;
   return (
     <aside className="sidebar">
@@ -55,7 +55,7 @@ export function Sidebar({ navigation, badges, company = "ABizCreator" }) {
         <span className="brand-mark">{company.slice(0, 1)}</span>
         <div>
           <b>{company}</b>
-          <small>GrowthOS</small>
+          <small>Business workspace</small>
         </div>
       </div>
 
@@ -83,10 +83,8 @@ export function Sidebar({ navigation, badges, company = "ABizCreator" }) {
         {error ? (
           <><span className="status-dot status-dot-warn" /> Navigation unavailable</>
         ) : (
-          <><span className="status-dot" /> System healthy</>
+          <><span className="status-dot" /> Navigation ready</>
         )}
-        <br />
-        <small>Local-first · Copilot mode</small>
       </div>
     </aside>
   );

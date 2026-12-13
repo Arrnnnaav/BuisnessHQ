@@ -135,6 +135,10 @@ cloud provider is a real disclosure.
 
 ### D4 — The Website Ops Agent is absorbed, not built.
 
+> **Amended 2026-09-25 by R7.** Still no standalone Website Ops subsystem. Git-based sites
+> gain a connector under the website/SEO plugin — see R7 and
+> `2026-09-25-git-site-connector-design.md`.
+
 Do not build it as a subsystem. It is a separate product in a crowded category, and
 the SEO closed loop already implements a narrower, safer version of the same pipeline
 with a real state machine and verification.
@@ -243,14 +247,18 @@ Listed so that later "we should also…" conversations have something to check a
 - The Website Ops Agent as a standalone subsystem (D4)
 - Any automated click, form submission, keystroke, or credential entry on a
   third-party site (D5)
-- Automated commits or pull requests from the code locator (D5)
+- Automated commits or pull requests from the code locator (D5). *R7 note: the code locator
+  still never commits. Owner-approved PRs from the git-site connector are a separate path.*
 - A published browser extension (D6)
-- Production publishing — the hard-denied capabilities stay denied. Lifting them is a
-  separate decision with its own spec, not a side effect of this work.
+- ~~Production publishing — the hard-denied capabilities stay denied. Lifting them is a
+  separate decision with its own spec, not a side effect of this work.~~ **Superseded for
+  git-based sites by R7**, which is that separate decision with its own spec. WordPress
+  `production.publish` and `page.delete` stay hard-denied.
 - Multi-channel (email/Slack/Teams/WhatsApp), billing, white-label, agency
   multi-tenancy — all deferred, none in this slice
 - Website building as a service — a different product; revisit only after the slice
-  below proves out
+  below proves out. *R7 note: sites are built outside BusinessOS (the separate UIBuilder
+  pipeline). BusinessOS only maintains them through approved changes.*
 
 ## First slice
 
@@ -459,6 +467,29 @@ staging WordPress and Search Console credentials, which we do not have yet. The 
 is already proven end to end against fakes and live against a public site.
 
 Website Studio stays on the roadmap as an installable flagship plugin, not a core subsystem.
+
+### R7 — Git-site connector: owner-approved PRs and a second approval to publish. Adopted 2026-09-25.
+
+Full spec: `2026-09-25-git-site-connector-design.md`.
+
+Sites built by the separate UIBuilder pipeline are Next.js repositories on GitHub, deployed by
+Vercel or Cloudflare with per-branch previews. For those sites the SEO loop extends to
+AEO/GEO findings and applies approved changes as pull requests.
+
+- A change reaches a site only through two owner decisions. **Approve** opens a PR on a
+  `bos/<experimentId>` branch and waits for the host's preview. **Publish** is a second,
+  separate approval (`site.production.merge`, high risk) that squash-merges the PR. Nothing
+  merges automatically.
+- The connector edits only paths declared in the site's `seo.manifest.json` (SEO data files,
+  JSON-LD, FAQ data, `llms.txt`, crawler policy). Anything else is hard-denied
+  (`site.file.outside_manifest`), as is `site.git.force_push`.
+- The global external-write kill switch blocks the connector.
+- Every step writes to the audit log. Rollback closes the PR, or opens a revert PR after publish.
+- WordPress hard-denials are unchanged.
+
+This lifts D4 and the "Explicitly not building" production-publishing entry for git-based
+sites only. It matches `docs/ideation/ai-website-management-agent.md` §9 "Model B" and
+GrowthOS §63 "Action Gateway" (Capability → Policy → Approval → Gateway → Connector).
 
 ## Open questions
 

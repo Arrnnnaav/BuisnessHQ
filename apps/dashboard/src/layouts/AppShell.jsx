@@ -6,17 +6,18 @@ import { GuideLauncher, GuidePanel } from "../core/guide/GuidePanel.jsx";
 // Standard page header (plan section 42): eyebrow, title, one-sentence explanation,
 // primary actions on the right.
 const HEADINGS = {
-  "/home": ["Business command center", "Home", "What changed, what needs you, and what to do today."],
-  "/company-brain": ["Business command center", "Company Brain", "The verified facts your apps and AI rely on."],
+  "/home": ["Workspace", "Today", ""],
+  "/company-brain": ["Your business", "Company Brain", "The verified facts your apps and AI rely on."],
   "/needs-you": ["Decisions", "Needs You", "Work waiting on your approval before anything leaves the building."],
   "/ask": ["Assistant", "Ask BusinessOS", "Ask about your business in plain language."],
-  "/business-profile": ["Business command center", "Business Profile", "The foundation every app and answer is grounded in."],
-  "/tasks": ["Today", "Tasks", "Your to-do list, including work the system suggests."],
+  "/business-profile": ["Your business", "Business Profile", "The foundation every app and answer is grounded in."],
+  "/tasks": ["Work", "Tasks", "Your to-do list, including work the system suggests."],
+  "/pointai-guide": ["Guide", "PointAI Guide", "Guided walkthroughs for connecting external tools and services."],
   "/apps": ["Platform", "Apps & Features", "Everything installed, and how it is behaving."],
   "/marketplace": ["Platform", "Marketplace", "Add capabilities to your business."],
   "/connections": ["Platform", "AI & Connections", "Which AI runs your work, and which accounts are connected."],
   "/test-lab": ["Platform", "Test Lab", "Try actions safely. Nothing leaves your computer."],
-  "/activity": ["Platform", "Activity", "Everything the system did, and why."],
+  "/activity": ["Platform", "Activity", "Review workflow decisions, recorded results, and system events."],
   "/settings": ["Platform", "Settings", "Company, safety, notifications, and data."],
 };
 
@@ -27,18 +28,15 @@ export function AppShell({ navigation, badges, company }) {
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <Sidebar navigation={navigation} badges={badges} company={company} />
-      <main>
+      <main id="main-content" tabIndex="-1">
         {title && (
           <header>
             <div>
-              <p className="eyebrow">{eyebrow.toUpperCase()}</p>
+              <p className="eyebrow">{eyebrow}</p>
               <h1>{title}</h1>
-              <p className="page-blurb">{blurb}</p>
-            </div>
-            <div className="header-actions">
-              <button type="button" className="icon-btn" aria-label="Search">⌕</button>
-              <button type="button" className="avatar" aria-label="Account">{(company ?? "A").slice(0, 1)}</button>
+              {blurb && <p className="page-blurb">{blurb}</p>}
             </div>
           </header>
         )}

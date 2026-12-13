@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { writeJsonAtomically } from "../core/storage/atomic-json.mjs";
 import { sanitizeHeartbeat } from "./telemetry-contract.mjs";
 
 // Tenant manager: the operator's view of every installation (operator plan sections 2, 3
@@ -36,7 +37,7 @@ export class TenantManager {
   }
 
   async save() {
-    if (this.stateFile) await writeFile(this.stateFile, JSON.stringify([...this.tenants.values()], null, 2));
+    if (this.stateFile) await writeJsonAtomically(this.stateFile, [...this.tenants.values()]);
   }
 
   async register({ tenantId, companyName, plan = "free", channel = "stable" }) {

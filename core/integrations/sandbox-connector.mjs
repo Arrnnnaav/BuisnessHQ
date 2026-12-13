@@ -5,14 +5,14 @@ const SUPPORTED_ACTIONS = new Set(["seo.audit", "content.draft", "gbp.publish", 
 export class SandboxConnector {
   constructor({ audit } = {}) { this.audit = audit; this.runs = []; }
 
-  execute({ action, input = {} }) {
+  execute({ action, input = {}, tenantId = null }) {
     if (!SUPPORTED_ACTIONS.has(action)) throw new Error(`Unsupported sandbox action: ${action}`);
-    const run = { id: randomUUID(), action, input, mode: "simulation", status: "simulated", externalEffects: false, createdAt: new Date().toISOString(), result: this.#result(action, input) };
-    this.runs.unshift(run); this.audit?.record({ action: "sandbox.action-simulated", sandboxAction: action, runId: run.id });
+    const run = { id: randomUUID(), tenantId, action, input, mode: "simulation", status: "simulated", externalEffects: false, createdAt: new Date().toISOString(), result: this.#result(action, input) };
+    this.runs.unshift(run); this.audit?.record({ action: "sandbox.action-simulated", ownerId: tenantId, sandboxAction: action, runId: run.id });
     return run;
   }
 
-  list() { return [...this.runs]; }
+  list({ tenantId } = {}) { return this.runs.filter((run) => !tenantId || run.tenantId === tenantId); }
 
   #result(action, input) {
     if (action === "seo.audit") return { score: 71, findings: ["Title tag needs local service intent", "Canonical NAP is incomplete", "Add LocalBusiness schema"], nextStep: "Create an owner-approved website change draft" };

@@ -1,6 +1,7 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
+import { writeJsonAtomically } from "./storage/atomic-json.mjs";
 
 const seed = {
   business: { name: "ABizCreator", subtitle: "Printing & Creative Business", location: "Jaipur, Rajasthan", mode: "Copilot" },
@@ -24,7 +25,7 @@ const seed = {
 export class AppStore {
   constructor(file) { this.file = file; this.state = structuredClone(seed); }
   async load() { await mkdir(dirname(this.file), { recursive: true }); try { this.state = JSON.parse(await readFile(this.file, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; await this.save(); } return this.state; }
-  async save() { await writeFile(this.file, JSON.stringify(this.state, null, 2)); }
+  async save() { await writeJsonAtomically(this.file, this.state); }
   async addBrainFact(input) { const fact = { id: randomUUID(), type: input.type ?? "fact", key: input.key, value: input.value, source: input.source ?? "owner input", confidence: 1, status: "verified" }; this.state.brain.unshift(fact); this.state.activity.unshift({ id: randomUUID(), text: `Company Brain updated: ${fact.key}`, time: "Just now", tone: "info" }); await this.save(); return fact; }
   async decideApproval(id, decision) { const item = this.state.approvals.find((approval) => approval.id === id); if (!item) return null; item.status = decision; item.decidedAt = new Date().toISOString(); this.state.activity.unshift({ id: randomUUID(), text: `${item.title}: ${decision}`, time: "Just now", tone: decision === "approved" ? "success" : "warning" }); await this.save(); return item; }
 }

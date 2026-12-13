@@ -1,0 +1,582 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../../services/api.js";
+import {
+  formatAccountingMoney as money,
+  parseAccountingAmount,
+} from "../accounting/accounting-money.js";
+
+const today = () => new Date().toISOString().slice(0, 10);
+const blankLine = () => ({
+  description: "",
+  hsnSac: "",
+  quantity: 1,
+  unitPrice: "",
+  discount: "0",
+  gstRate: "18",
+});
+const accountFields = [
+  ["settlementAccountId", "Cash / settlement", "asset"],
+  ["receivableAccountId", "Accounts receivable", "asset"],
+  ["revenueAccountId", "Sales revenue", "revenue"],
+  ["cgstAccountId", "CGST payable", "liability"],
+  ["sgstAccountId", "SGST payable", "liability"],
+  ["igstAccountId", "IGST payable", "liability"],
+  ["cessAccountId", "Cess payable", "liability"],
+];
+
+export function IndiaBillingPage() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  const [config, setConfig] = useState({
+    supplier: {
+      legalName: "",
+      address: "",
+      gstin: "",
+      stateCode: "",
+      phone: "",
+      email: "",
+    },
+    accounts: {},
+  });
+  const [bill, setBill] = useState({
+    mode: "gst_tax_invoice",
+    reverseCharge: false,
+    issueDate: today(),
+    placeOfSupplyStateCode: "",
+    settlement: "cash",
+    customer: { name: "", address: "", gstin: "", stateCode: "" },
+    notes: "",
+    lines: [blankLine()],
+  });
+  const [templateName, setTemplateName] = useState("");
+  const [templateId, setTemplateId] = useState(null);
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const [settings, templates, sales, accounts] = await Promise.all([
+        api.indiaBillingSettings(),
+        api.indiaBillTemplates(),
+        api.indiaSales(),
+        api.accountingAccounts({ includeInactive: false }),
+      ]);
+      setData({ settings, templates, sales: sales.data, accounts });
+      if (settings) {
+        setConfig(settings);
+        setBill((current) => ({
+          ...current,
+          placeOfSupplyStateCode:
+            current.placeOfSupplyStateCode || settings.supplier.stateCode,
+        }));
+      }
+    } catch (cause) {
+      setError(cause.message);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const run = async (name, operation, message) => {
+    setBusy(name);
+    setError("");
+    setNotice("");
+    try {
+      const result = await operation();
+      setNotice(message);
+      await load();
+      return result;
+    } catch (cause) {
+      setError(cause.message);
+      return null;
+    } finally {
+      setBusy("");
+    }
+  };
+  const normalizedLines = () =>
+    bill.lines.map((line) => ({
+      description: line.description,
+      hsnSac: bill.mode === "gst_tax_invoice" ? line.hsnSac : "",
+      quantity: Number(line.quantity),
+      unitMinor: parseAccountingAmount(line.unitPrice, "INR"),
+      discountMinor: /^0+(?:\.0{1,2})?$/.test(line.discount.trim())
+        ? 0
+        : parseAccountingAmount(line.discount, "INR"),
+      gstRateBasisPoints:
+        bill.mode === "gst_tax_invoice"
+          ? Math.round(Number(line.gstRate) * 100)
+          : 0,
+    }));
+  const saveConfig = (event) => {
+    event.preventDefault();
+    run(
+      "config",
+      () => api.configureIndiaBilling(config),
+      "Billing setup saved.",
+    );
+  };
+  const issue = async (event) => {
+    event.preventDefault();
+    let lines;
+    try {
+      lines = normalizedLines();
+    } catch (cause) {
+      setError(cause.message);
+      return;
+    }
+    const result = await run(
+      "issue",
+      () =>
+        api.issueIndiaSale({
+          ...bill,
+          lines,
+          idempotencyKey: `bill:${crypto.randomUUID()}`,
+        }),
+      "Bill issued and recorded as a sale.",
+    );
+    if (result)
+      setBill((current) => ({
+        ...current,
+        customer: { name: "", address: "", gstin: "", stateCode: "" },
+        notes: "",
+        lines: [blankLine()],
+      }));
+  };
+  const saveTemplate = async () => {
+    let lines;
+    try {
+      lines = normalizedLines();
+    } catch (cause) {
+      setError(cause.message);
+      return;
+    }
+    const payload = {
+      name: templateName,
+      mode: bill.mode,
+      reverseCharge: bill.reverseCharge,
+      notes: bill.notes,
+      lines,
+      supplierStateCode: config.supplier.stateCode,
+      placeOfSupplyStateCode: bill.placeOfSupplyStateCode,
+    };
+    const result = await run(
+      "template",
+      () =>
+        templateId
+          ? api.updateIndiaBillTemplate(templateId, payload)
+          : api.saveIndiaBillTemplate(payload),
+      templateId ? "Bill template updated." : "Bill template saved.",
+    );
+    if (result) {
+      setTemplateName("");
+      setTemplateId(null);
+    }
+  };
+  const useTemplate = (template) => {
+    setTemplateName(template.name);
+    setTemplateId(template.id);
+    setBill((current) => ({
+      ...current,
+      mode: template.mode,
+      reverseCharge: template.reverseCharge === true,
+      notes: template.notes,
+      lines: template.lines.map((line) => ({
+        description: line.description,
+        hsnSac: line.hsnSac,
+        quantity: line.quantity,
+        unitPrice: String(line.unitMinor / 100),
+        discount: String(line.discountMinor / 100),
+        gstRate: String(line.gstRateBasisPoints / 100),
+      })),
+    }));
+  };
+  const deleteTemplate = (template) => {
+    if (window.confirm(`Delete bill template “${template.name}”?`))
+      run(
+        "template",
+        () => api.deleteIndiaBillTemplate(template.id),
+        "Bill template deleted.",
+      );
+  };
+  const print = async (sale) => {
+    try {
+      const html = await api.printableIndiaSale(sale.id);
+      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      const opened = window.open(url, "_blank");
+      if (opened) opened.opener = null;
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (cause) {
+      setError(cause.message);
+    }
+  };
+  if (!data)
+    return (
+      <div className="empty-state" role={error ? "alert" : "status"}>
+        <h2>{error ? "Billing is unavailable" : "Loading billing…"}</h2>
+        <p>{error || "Reading templates and recorded sales."}</p>
+      </div>
+    );
+  return (
+    <section className="billing-page">
+      <header className="page-heading">
+        <div>
+          <p className="eyebrow">India sales</p>
+          <h1>Create bill</h1>
+          <p className="page-blurb">
+            Reuse templates, issue GST or non-GST bills, print them and record
+            every issued bill in the ledger and sales history.
+          </p>
+        </div>
+        <Link className="btn" to="/accounting">
+          Open ledger
+        </Link>
+      </header>
+      {error ? (
+        <p className="auth-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {!data.settings ? (
+        <section className="accounting-panel">
+          <h2>Set up billing</h2>
+          <p className="muted">
+            Enter the legal supplier details shown on bills and map the ledger
+            accounts once.
+          </p>
+          <form className="billing-setup" onSubmit={saveConfig}>
+            {Object.entries(config.supplier).map(([key, value]) => (
+              <label key={key}>
+                {
+                  {
+                    legalName: "Legal / trade name",
+                    address: "Address",
+                    gstin: "GSTIN (optional)",
+                    stateCode: "State code",
+                    phone: "Phone",
+                    email: "Email",
+                  }[key]
+                }
+                <input
+                  required={["legalName", "address", "stateCode"].includes(key)}
+                  maxLength={key === "gstin" ? 15 : 500}
+                  value={value}
+                  onChange={(event) =>
+                    setConfig({
+                      ...config,
+                      supplier: {
+                        ...config.supplier,
+                        [key]: event.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+            ))}
+            {accountFields.map(([key, label, type]) => (
+              <label key={key}>
+                {label}
+                <select
+                  required
+                  value={config.accounts[key] ?? ""}
+                  onChange={(event) =>
+                    setConfig({
+                      ...config,
+                      accounts: {
+                        ...config.accounts,
+                        [key]: event.target.value,
+                      },
+                    })
+                  }
+                >
+                  <option value="">Choose account</option>
+                  {data.accounts
+                    .filter((account) => account.type === type)
+                    .map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.code} · {account.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ))}
+            <button className="btn btn-primary" disabled={Boolean(busy)}>
+              Save billing setup
+            </button>
+          </form>
+        </section>
+      ) : (
+        <>
+          <section className="accounting-panel">
+            <div className="billing-template-bar">
+              <div>
+                <h2>Bill templates</h2>
+                <p className="muted">
+                  Load, update or delete reusable line-item templates.
+                </p>
+              </div>
+              <div>
+                <input
+                  aria-label="Template name"
+                  placeholder="Template name"
+                  value={templateName}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                />
+                <button
+                  className="btn"
+                  disabled={!templateName || Boolean(busy)}
+                  onClick={saveTemplate}
+                >
+                  {templateId ? "Update selected" : "Save current"}
+                </button>
+              </div>
+            </div>
+            <div className="billing-template-list">
+              {data.templates.map((template) => (
+                <span key={template.id}>
+                  <button className="btn" onClick={() => useTemplate(template)}>
+                    {template.name}
+                  </button>
+                  <button
+                    className="btn btn-quiet"
+                    aria-label={`Delete ${template.name}`}
+                    onClick={() => deleteTemplate(template)}
+                  >
+                    Delete
+                  </button>
+                </span>
+              ))}
+              {!data.templates.length ? (
+                <span className="muted">No saved templates yet.</span>
+              ) : null}
+            </div>
+          </section>
+          <form className="accounting-panel billing-form" onSubmit={issue}>
+            <h2>New bill</h2>
+            <div className="billing-fields">
+              <label>
+                Document type
+                <select
+                  value={bill.mode}
+                  onChange={(event) =>
+                    setBill({
+                      ...bill,
+                      mode: event.target.value,
+                      reverseCharge:
+                        event.target.value === "gst_tax_invoice"
+                          ? bill.reverseCharge
+                          : false,
+                    })
+                  }
+                >
+                  <option value="gst_tax_invoice">GST tax invoice</option>
+                  <option value="bill_of_supply">Bill of supply</option>
+                  <option value="non_gst_invoice">Non-GST invoice</option>
+                </select>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={bill.mode !== "gst_tax_invoice"}
+                  checked={bill.reverseCharge}
+                  onChange={(event) =>
+                    setBill({ ...bill, reverseCharge: event.target.checked })
+                  }
+                />
+                Reverse charge (recipient pays GST)
+              </label>
+              <label>
+                Issue date
+                <input
+                  type="date"
+                  required
+                  value={bill.issueDate}
+                  onChange={(event) =>
+                    setBill({ ...bill, issueDate: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Settlement
+                <select
+                  value={bill.settlement}
+                  onChange={(event) =>
+                    setBill({ ...bill, settlement: event.target.value })
+                  }
+                >
+                  <option value="cash">Cash / bank received</option>
+                  <option value="external">External payment</option>
+                  <option value="credit">Credit sale</option>
+                </select>
+              </label>
+              <label>
+                Place of supply code
+                <input
+                  required={bill.mode === "gst_tax_invoice"}
+                  maxLength="2"
+                  value={bill.placeOfSupplyStateCode}
+                  onChange={(event) =>
+                    setBill({
+                      ...bill,
+                      placeOfSupplyStateCode: event.target.value,
+                    })
+                  }
+                />
+              </label>
+              {Object.entries(bill.customer).map(([key, value]) => (
+                <label key={key}>
+                  Customer {key}
+                  <input
+                    required={key === "name"}
+                    maxLength="500"
+                    value={value}
+                    onChange={(event) =>
+                      setBill({
+                        ...bill,
+                        customer: {
+                          ...bill.customer,
+                          [key]: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="billing-lines">
+              <div className="billing-line-head">
+                <h3>Items</h3>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    setBill({ ...bill, lines: [...bill.lines, blankLine()] })
+                  }
+                >
+                  Add line
+                </button>
+              </div>
+              {bill.lines.map((line, index) => (
+                <fieldset key={index}>
+                  <legend>Item {index + 1}</legend>
+                  {[
+                    ["description", "Description"],
+                    ["hsnSac", "HSN/SAC"],
+                    ["quantity", "Quantity"],
+                    ["unitPrice", "Unit price ₹"],
+                    ["discount", "Discount ₹"],
+                    ["gstRate", "GST %"],
+                  ].map(([key, label]) => (
+                    <label key={key}>
+                      {label}
+                      <input
+                        required={
+                          key === "description" ||
+                          key === "quantity" ||
+                          key === "unitPrice" ||
+                          (key === "hsnSac" && bill.mode === "gst_tax_invoice")
+                        }
+                        inputMode={
+                          [
+                            "quantity",
+                            "unitPrice",
+                            "discount",
+                            "gstRate",
+                          ].includes(key)
+                            ? "decimal"
+                            : undefined
+                        }
+                        value={line[key]}
+                        onChange={(event) => {
+                          const lines = [...bill.lines];
+                          lines[index] = { ...line, [key]: event.target.value };
+                          setBill({ ...bill, lines });
+                        }}
+                      />
+                    </label>
+                  ))}
+                  {bill.lines.length > 1 ? (
+                    <button
+                      type="button"
+                      className="btn btn-quiet"
+                      onClick={() =>
+                        setBill({
+                          ...bill,
+                          lines: bill.lines.filter((_, item) => item !== index),
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </fieldset>
+              ))}
+            </div>
+            <label>
+              Notes
+              <textarea
+                maxLength="2000"
+                value={bill.notes}
+                onChange={(event) =>
+                  setBill({ ...bill, notes: event.target.value })
+                }
+              />
+            </label>
+            <button className="btn btn-primary" disabled={Boolean(busy)}>
+              {busy === "issue" ? "Issuing…" : "Issue and record sale"}
+            </button>
+          </form>
+        </>
+      )}
+      <section className="accounting-panel">
+        <h2>Sales history</h2>
+        {data.sales.length ? (
+          <div className="accounting-table-wrap">
+            <table className="billing-sales">
+              <thead>
+                <tr>
+                  <th>Bill</th>
+                  <th>Date</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th>Total</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.sales.map((sale) => (
+                  <tr key={sale.id}>
+                    <td>{sale.number}</td>
+                    <td>{sale.issueDate}</td>
+                    <td>{sale.customerSnapshot.name}</td>
+                    <td>{sale.status}</td>
+                    <td>{money(sale.totals.totalMinor, "INR")}</td>
+                    <td>
+                      <button
+                        className="btn btn-quiet"
+                        disabled={sale.status !== "issued"}
+                        onClick={() => print(sale)}
+                      >
+                        Print
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-state">
+            <h3>No recorded sales</h3>
+            <p>Issued bills will appear here.</p>
+          </div>
+        )}
+      </section>
+    </section>
+  );
+}

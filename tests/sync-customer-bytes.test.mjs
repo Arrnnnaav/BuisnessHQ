@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { CustomerWorkStore } from "../core/data/customer-work-store.mjs";
+import { CredentialVault } from "../core/security/credential-vault.mjs";
+import { confirmCustomerPairVerification, customerPairVerificationCode } from "../core/sync/customer-pair-key-store.mjs";
+import { createCustomerPairRequestBytes, inspectCustomerPairRequestBytes, createCustomerPairInvitationBytes, acceptCustomerPairInvitationBytes } from "../core/sync/customer-pair-file-workflow.mjs";
+import { exportCustomerSnapshotBytes, reviewCustomerSnapshotBytes, importCustomerSnapshotBytes, exportCustomerCheckpointBytes, importCustomerCheckpointBytes } from "../core/sync/customer-file-workflow.mjs";
+
+test("customer sync exchanges reviewed bounded bytes without filesystem paths", async () => {
+  const root = await mkdtemp(join(tmpdir(), "businessos-sync-bytes-"));
+  try {
+    const aPath = join(root, "a"), bPath = join(root, "b");
+    const a = new CustomerWorkStore({ stateFile: aPath });
+    const customer = await a.create("owner", "contacts", { name: "Private customer" });
+    const project = await a.create("owner", "projects", { title: "Project", contactId: customer.id });
+    await copyFile(aPath, bPath); const b = new CustomerWorkStore({ stateFile: bPath }); await b.load();
+    const vaultA = new CredentialVault({ stateFile: join(root, "va"), keyFile: join(root, "ka") }); await vaultA.load();
+    const vaultB = new CredentialVault({ stateFile: join(root, "vb"), keyFile: join(root, "kb") }); await vaultB.load();
+    const requestContext = { customers: b, tenantId: "owner", peerId: "a", includeProjects: true };
+    const request = await createCustomerPairRequestBytes(requestContext);
+    assert.deepEqual((await createCustomerPairRequestBytes({ ...requestContext, retry: true })).bytes, request.bytes);
+    await assert.rejects(createCustomerPairRequestBytes({ ...requestContext, retry: true, includeProjects: false }), /unavailable/i);
+    const sender = { vault: vaultA, customers: a, tenantId: "owner", deviceId: "a", password: "synthetic pairing passphrase", includeProjects: true };
+    const preview = inspectCustomerPairRequestBytes(sender, request.bytes);
+    assert.equal(preview.baseMatches, true); assert.equal(preview.includeProjects, true);
+    assert.throws(() => inspectCustomerPairRequestBytes(sender, Buffer.alloc(1_400_001)), /oversized/i);
+    assert.throws(() => inspectCustomerPairRequestBytes(sender, Buffer.from("{broken")), /Invalid sync transfer/i);
+    await assert.rejects(createCustomerPairInvitationBytes({ ...sender, includeProjects: false }, request.bytes), /scope/i);
+    const invitation = await createCustomerPairInvitationBytes(sender, request.bytes);
+    assert.deepEqual((await createCustomerPairInvitationBytes(sender, request.bytes)).bytes, invitation.bytes);
+    assert.throws(() => inspectCustomerPairRequestBytes(sender, invitation.bytes), /request file/i);
+    const right = { vault: vaultB, customers: b, tenantId: "owner", peerId: "a" };
+    await assert.rejects(acceptCustomerPairInvitationBytes({ ...right, password: "wrong pairing passphrase" }, invitation.bytes), /authentication/);
+    await acceptCustomerPairInvitationBytes({ ...right, password: sender.password }, invitation.bytes);
+    await assert.rejects(acceptCustomerPairInvitationBytes({ ...right, password: sender.password }, invitation.bytes), /unavailable/i);
+    const left = { vault: vaultA, customers: a, tenantId: "owner", peerId: request.deviceId };
+    await assert.rejects(exportCustomerSnapshotBytes(left), /verify/i);
+    await confirmCustomerPairVerification(left, customerPairVerificationCode(right));
+    await confirmCustomerPairVerification(right, customerPairVerificationCode(left));
+    await a.update("owner", "projects", project.id, { revision: project.revision, title: "Updated private project" });
+    const fromA = await exportCustomerSnapshotBytes(left), fromB = await exportCustomerSnapshotBytes(right);
+    assert.doesNotMatch(fromA.bytes.toString("utf8"), /Updated private project|Private customer/);
+    const retry = await exportCustomerSnapshotBytes(left, { retry: true });
+    assert.deepEqual(retry.bytes, fromA.bytes);
+    const reviewB = reviewCustomerSnapshotBytes(right, fromA.bytes), reviewA = reviewCustomerSnapshotBytes(left, fromB.bytes);
+    await assert.rejects(importCustomerSnapshotBytes(right, fromA.bytes, { reviewToken: "invalid" }), (error) => error.code === "SYNC_STALE");
+    await importCustomerSnapshotBytes(right, fromA.bytes, { reviewToken: reviewB.reviewToken });
+    await importCustomerSnapshotBytes(left, fromB.bytes, { reviewToken: reviewA.reviewToken });
+    assert.equal(b.list("owner", "projects")[0].title, "Updated private project");
+    const proofA = await exportCustomerCheckpointBytes(left), proofB = await exportCustomerCheckpointBytes(right);
+    assert.equal((await importCustomerCheckpointBytes(left, proofB.bytes)).baseHash, (await importCustomerCheckpointBytes(right, proofA.bytes)).baseHash);
+    assert.throws(() => reviewCustomerSnapshotBytes(right, Buffer.alloc(1_400_001)), /oversized/i);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

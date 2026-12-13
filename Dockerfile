@@ -1,18 +1,19 @@
 FROM node:24-bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates python3 \
+    && apt-get install -y --no-install-recommends ca-certificates python3 postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY . .
 
-# Build the dashboard SPA inside the image so the container never depends on a dist/
-# directory built on the host. apps/server.mjs falls back to the pre-SPA dashboard if
-# this is ever skipped, so a failed build degrades rather than breaking the container.
-RUN npm --prefix apps/dashboard install --no-audit --no-fund     && npm --prefix apps/dashboard run build     && rm -rf apps/dashboard/node_modules
+RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund \
+    && npm run build \
+    && npm prune --omit=dev --no-audit --no-fund
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown node:node /app/data
+
+USER node
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

@@ -1,0 +1,27 @@
+{
+  "id": "retail",
+  "name": "Retail & Ecommerce",
+  "version": "1.0.0",
+  "kind": "onboarding",
+  "industry": "Retail and ecommerce",
+  "goals": [
+    "Improve product information",
+    "Increase qualified product enquiries"
+  ],
+  "checklist": [
+    "Verify catalog prices, stock and product claims",
+    "Document shipping, returns and support policies",
+    "Confirm product image rights"
+  ],
+  "templates": [
+    {
+      "title": "Review a product listing",
+      "detail": "Check SKU, description, price, availability, images and shipping details against verified sources."
+    },
+    {
+      "title": "Review an order enquiry",
+      "detail": "Confirm order reference and delivery issue; keep payment details out of notes."
+    }
+  ],
+  "externalEffects": false
+}

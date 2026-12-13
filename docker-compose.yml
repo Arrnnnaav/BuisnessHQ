@@ -21,6 +21,24 @@ services:
     command: ["ollama pull qwen3:4b-instruct && ollama pull embeddinggemma"]
     restart: "no"
 
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["storage-development"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: businessos
+      POSTGRES_USER: businessos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-businessos-development-only}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U businessos -d businessos"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "127.0.0.1:5432:5432"
+
   businessos:
     build:
       context: .
@@ -30,6 +48,7 @@ services:
       HOST: 0.0.0.0
       PORT: 4173
       OLLAMA_URL: http://ollama:11434
+      BUSINESSOS_STORAGE: json
     ports:
       - "127.0.0.1:4173:4173"
     volumes:
@@ -41,3 +60,4 @@ services:
 volumes:
   businessos-data:
   ollama-data:
+  postgres-data:

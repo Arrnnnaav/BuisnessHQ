@@ -1,0 +1,27 @@
+{
+  "id": "professional-services",
+  "name": "Professional Services",
+  "version": "1.0.0",
+  "kind": "onboarding",
+  "industry": "Professional services",
+  "goals": [
+    "Increase qualified enquiries",
+    "Improve enquiry response time"
+  ],
+  "checklist": [
+    "Verify services, qualifications and permitted claims",
+    "Document service areas and availability",
+    "Define discovery and proposal steps"
+  ],
+  "templates": [
+    {
+      "title": "Qualify a new enquiry",
+      "detail": "Record the requested outcome, timeline, budget and next agreed action."
+    },
+    {
+      "title": "Prepare a service proposal",
+      "detail": "Use verified scope, deliverables, exclusions and owner-approved prices."
+    }
+  ],
+  "externalEffects": false
+}

@@ -17,17 +17,15 @@ Create an owner account, complete the company profile, import a sanitized sample
 
 Use this to validate catalog mapping, Company Brain context, policy tiers, approvals, output shape, and audit trails.
 
-For a repeatable real local-AI smoke test, run `npm start` in one terminal and `npm run test:e2e:demo` in another. The script uses a development-only demo owner, keeps external writes disabled, selects the portable Qwen3 4B runtime, and asks a grounded question against the sanitized tenant. Qwen3 8B remains an opt-in model for higher-memory machines.
+Run `npm run test:e2e:demo` for an isolated API smoke test. It starts its own temporary server and data root, creates a synthetic owner, keeps external writes disabled, and checks onboarding, marketplace gates, customer work, quote approval and owner-recorded AI visibility. It does not need an AI provider. To include a real local Ollama generation call, set `BUSINESSOS_E2E_REQUIRE_AI=1` and have Qwen3 4B available. Qwen3 8B remains an opt-in model for higher-memory machines.
 
 Set `BUSINESSOS_DATA_ROOT` to a dedicated temporary or staging directory when running
 end-to-end checks. This keeps demo accounts, vault files, approvals, and audit events out
 of the normal `data/` workspace.
 
-When validating on a machine without Ollama, set `BUSINESSOS_E2E_REQUIRE_AI=0`. The
-authenticated tenant, seed, approval, semantic-index, and safety checks still run; only
-the final generation call is skipped. The default remains a real local-AI smoke test.
+Without Ollama, semantic indexing reports a deferred operation. The default demo skips the final generation call and reports it as skipped. Set `BUSINESSOS_E2E_REQUIRE_AI=1` to require real generation; that run should fail if Ollama is unavailable.
 
-The dashboard **AI & Connections** page accepts one optional Gemini API key. It is encrypted locally and used only for cloud AI tasks. Ollama requires no API key. Google Business Profile, Search Console, analytics, email, WhatsApp, Meta, and website publishing still require separate official OAuth/service credentials.
+The dashboard **AI & Connections** page accepts separate Gemini, NVIDIA, OpenRouter and OpenAI API keys. They are encrypted locally and used only for their named provider. OpenAI requires explicit routing and the owner's funded API account. Ollama requires no API key. Google Business Profile, Search Console, analytics, email, WhatsApp, Meta, and website publishing still require separate official OAuth/service credentials.
 
 ## Pricing Agent Staging
 

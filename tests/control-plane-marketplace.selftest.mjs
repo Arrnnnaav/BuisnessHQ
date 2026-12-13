@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ControlPlaneMarketplace } from "../core/runtime/index.mjs";
@@ -11,7 +11,8 @@ const registry = new PluginRegistry({ stateFile: join(root, "registry.json"), si
 await registry.load();
 await registry.registerPlugin({ id: "remote-demo", name: "Remote Demo", description: "A signed demo", category: "growth" });
 await registry.publishVersion({ pluginId: "remote-demo", version: "1.0.0", files: { "plugin.json": JSON.stringify({ schema: "businessos-plugin/v1", id: "remote-demo", name: "Remote Demo", version: "1.0.0", description: "A signed demo", runtime: { type: "node" }, capabilities: ["demo.run"], permissions: [] }), "index.mjs": "export const run = true;" }, channel: "stable" });
-const keysPath = join(root, "keys.json"); await writeFile(keysPath, JSON.stringify(keys));
+const keysPath = join(root, "public-key.json"); await writeFile(keysPath, JSON.stringify({ publicKey: keys.publicKey }));
+assert.deepEqual(Object.keys(JSON.parse(await readFile(keysPath, "utf8"))), ["publicKey"], "marketplace trust file must never persist the private signing key");
 const marketplace = new ControlPlaneMarketplace({ registryFile: join(root, "registry.json"), publicKeyFile: keysPath, installRoot: join(root, "installed") });
 await marketplace.load();
 assert.equal(marketplace.catalog({ tenantId: "tenant-1" })[0].id, "remote-demo");

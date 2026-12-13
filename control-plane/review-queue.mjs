@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
+import { writeJsonAtomically } from "../core/storage/atomic-json.mjs";
 import { randomUUID } from "node:crypto";
 
 export class ReviewQueue {
@@ -10,7 +10,7 @@ export class ReviewQueue {
     catch (error) { if (error.code !== "ENOENT") throw error; }
     return this;
   }
-  async save() { if (this.stateFile) { await mkdir(dirname(this.stateFile), { recursive: true }); await writeFile(this.stateFile, JSON.stringify([...this.records.values()], null, 2)); } }
+  async save() { if (this.stateFile) await writeJsonAtomically(this.stateFile, [...this.records.values()]); }
   async submit(inspection, { requestedBy = "operator" } = {}) {
     if (!inspection?.pluginId || !inspection?.version) throw new Error("A valid inspection is required");
     const record = { id: randomUUID(), pluginId: inspection.pluginId, version: inspection.version, requestedBy, status: "pending", inspection, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };

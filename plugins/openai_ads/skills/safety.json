@@ -1,0 +1,56 @@
+{
+  "id": "openai-ads-safety",
+  "name": "OpenAI Ads Safety & Compliance",
+  "description": "Safety checks and compliance validation for OpenAI Ads",
+  "capabilities": ["openai_ads.safety"],
+  "inputs": {
+    "campaignPlan": "object",
+    "copyPackage": "object",
+    "creativePackage": "object"
+  },
+  "outputs": {
+    "validationResult": "object"
+  },
+  "checks": [
+    {
+      "id": "verified_claims_only",
+      "description": "All claims must be backed by verified company brain facts",
+      "severity": "critical"
+    },
+    {
+      "id": "no_financial_guarantees",
+      "description": "No ROI guarantees, income promises, or financial advice",
+      "severity": "critical"
+    },
+    {
+      "id": "no_medical_claims",
+      "description": "No health, medical, or therapeutic claims without approval",
+      "severity": "critical"
+    },
+    {
+      "id": "conversational_format_compliance",
+      "description": "Copy must fit conversational ad format (headlines 25-40 chars, descriptions 50-150 chars)",
+      "severity": "high"
+    },
+    {
+      "id": "no_clickbait",
+      "description": "No misleading, sensationalized, or clickbait language",
+      "severity": "high"
+    },
+    {
+      "id": "brand_consistency",
+      "description": "Tone and voice must match brand voice in company profile",
+      "severity": "medium"
+    },
+    {
+      "id": "budget_ceilings",
+      "description": "Proposed spend must not exceed approved budget ceilings",
+      "severity": "critical"
+    },
+    {
+      "id": "targeting_compliance",
+      "description": "No discriminatory targeting, age-restricted products properly gated",
+      "severity": "critical"
+    }
+  ]
+}

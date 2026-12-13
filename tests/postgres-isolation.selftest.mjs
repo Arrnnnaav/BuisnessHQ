@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import pg from "pg";
+import { runMigrations, status } from "../core/storage/migrations/run.mjs";
+import { PgTaskRepository } from "../core/storage/pg-task-repository.mjs";
+
+const connectionString = process.env.BUSINESSOS_PG_TEST_URL;
+if (!connectionString || process.env.BUSINESSOS_PG_TEST_ALLOWED !== "1") throw new Error("Use an explicitly authorized, isolated local PostgreSQL test database");
+const address = new URL(connectionString);
+if (!["127.0.0.1", "localhost"].includes(address.hostname) || address.pathname !== "/businessos_review") throw new Error("This test is limited to the local businessos_review database");
+const pool = new pg.Pool({ connectionString, max: 3 });
+const root = await mkdtemp(join(tmpdir(), "businessos-pg-review-"));
+const ownerA = randomUUID(), ownerB = randomUUID(), taskA = randomUUID(), taskB = randomUUID();
+let client;
+try {
+  await runMigrations({ pool });
+  assert.equal((await runMigrations({ pool })).every((result) => result.status === "skipped"), true);
+  assert.equal((await status({ pool })).every((result) => result.appliedAt), true);
+  const changedMigration = join(root, "000-changed.sql");
+  await writeFile(changedMigration, "SELECT 1;");
+  await assert.rejects(runMigrations({ pool, migrationsDir: root }), /checksum mismatch/);
+  await unlink(changedMigration);
+  await pool.query("INSERT INTO users(id,email,name,password_hash,salt) VALUES ($1,$2,'Synthetic A','not-a-password','synthetic'),($3,$4,'Synthetic B','not-a-password','synthetic')", [ownerA, `${ownerA}@example.test`, ownerB, `${ownerB}@example.test`]);
+  await pool.query("INSERT INTO tenants(owner_id) VALUES ($1),($2)", [ownerA, ownerB]);
+  await pool.query("INSERT INTO tasks(id,tenant_id,title) VALUES ($1,$2,'Synthetic A task'),($3,$4,'Synthetic B task')", [taskA, ownerA, taskB, ownerB]);
+  await pool.query("INSERT INTO pointai_playbooks(key,entry) VALUES ($1,$2),($3,$4)", [`${ownerA}|example.test|goal|`, { tenantId: ownerA }, `${ownerB}|example.test|goal|`, { tenantId: ownerB }]);
+  client = await pool.connect();
+  await client.query("SET ROLE businessos_app");
+  assert.equal((await client.query("SELECT current_user AS role")).rows[0].role, "businessos_app");
+  assert.equal((await client.query("SELECT * FROM tasks")).rowCount, 0, "Missing context must fail closed");
+  for (const table of ["users", "sessions", "schema_migrations", "operator_tenants", "plugin_registry_plugins", "review_queue"]) await assert.rejects(client.query(`SELECT * FROM ${table}`), { code: "42501" });
+  await client.query("BEGIN"); await client.query("SELECT set_config('app.current_tenant_id', $1, true)", [ownerA]);
+  assert.deepEqual((await client.query("SELECT id FROM tasks")).rows.map((row) => row.id), [taskA]);
+  assert.deepEqual((await client.query("SELECT owner_id FROM tenants")).rows.map((row) => row.owner_id), [ownerA]);
+  assert.equal((await client.query("UPDATE tasks SET title='Cross-owner' WHERE id=$1", [taskB])).rowCount, 0);
+  assert.equal((await client.query("DELETE FROM tasks WHERE id=$1", [taskB])).rowCount, 0);
+  assert.equal((await client.query("SELECT * FROM pointai_playbooks")).rowCount, 1);
+  await client.query("SAVEPOINT cross_write");
+  await assert.rejects(client.query("INSERT INTO tasks(tenant_id,title) VALUES ($1,'Wrong owner')", [ownerB]), { code: "42501" });
+  await client.query("ROLLBACK TO SAVEPOINT cross_write");
+  await client.query("SAVEPOINT cross_cache");
+  await assert.rejects(client.query("INSERT INTO pointai_playbooks(key,entry) VALUES ($1,$2)", [`${ownerB}|example.test|other|`, { tenantId: ownerB }]), { code: "42501" });
+  await client.query("ROLLBACK TO SAVEPOINT cross_cache");
+  assert.equal((await client.query("UPDATE tasks SET status='done' WHERE id=$1", [taskA])).rowCount, 1);
+  await client.query("COMMIT");
+  assert.equal((await client.query("SELECT * FROM tasks")).rowCount, 0, "Context must not survive transaction/pool reuse");
+  await client.query("BEGIN"); await client.query("SELECT set_config('app.current_tenant_id',$1,true)", [ownerB]);
+  assert.deepEqual((await client.query("SELECT id FROM tasks")).rows.map((row) => row.id), [taskB]);
+  await client.query("ROLLBACK"); await client.query("RESET ROLE"); client.release(); client = null;
+  client = await pool.connect(); await client.query("SET ROLE businessos_readonly");
+  await client.query("BEGIN"); await client.query("SELECT set_config('app.current_tenant_id',$1,true)", [ownerA]);
+  assert.deepEqual((await client.query("SELECT id FROM tasks")).rows.map((row) => row.id), [taskA]);
+  await assert.rejects(client.query("UPDATE tasks SET title='Forbidden' WHERE id=$1", [taskA]), { code: "42501" });
+  await client.query("ROLLBACK"); await client.query("RESET ROLE"); client.release(); client = null;
+  const taskRepository = new PgTaskRepository({ pool });
+  assert.deepEqual((await taskRepository.list(ownerA)).map((task) => task.id), [taskA]);
+  assert.deepEqual((await taskRepository.list(ownerB)).map((task) => task.id), [taskB]);
+  const created = await taskRepository.create(ownerA, { title: "  Follow up  ", dueAt: "2026-01-01T00:00:00Z", source: "owner" });
+  assert.equal(created.title, "Follow up");
+  assert.equal(await taskRepository.dueCount(ownerA), 1);
+  await assert.rejects(taskRepository.setStatus(ownerB, created.id, "done"), /Task not found/);
+  assert.equal((await taskRepository.setStatus(ownerA, created.id, "done")).status, "done");
+  assert.equal(await taskRepository.dueCount(ownerA), 0);
+  assert.deepEqual((await new PgTaskRepository({ pool }).list(ownerA, { status: "done" })).map((task) => task.id), [created.id, taskA]);
+  await assert.rejects(taskRepository.remove(ownerB, created.id), /Task not found/);
+  assert.deepEqual(await taskRepository.remove(ownerA, created.id), { id: created.id });
+  assert.deepEqual((await taskRepository.list(ownerA)).map((task) => task.id), [taskA]);
+  await assert.rejects(taskRepository.list("not-a-tenant"), /valid tenant identifier/);
+  await writeFile(join(root, "999-failure.sql"), "CREATE TABLE bos_test_failed(id integer); SELECT businessos_function_that_does_not_exist();");
+  await assert.rejects(runMigrations({ pool, migrationsDir: root }), { code: "42883" });
+  assert.equal((await pool.query("SELECT to_regclass('public.bos_test_failed') AS name")).rows[0].name, null);
+  assert.equal((await pool.query("SELECT * FROM schema_migrations WHERE version='999'")).rowCount, 0);
+  const lockClient = await pool.connect(); await lockClient.query("SELECT pg_advisory_lock(123456789)");
+  try { await assert.rejects(runMigrations({ pool }), /Another migration/); }
+  finally { await lockClient.query("SELECT pg_advisory_unlock(123456789)"); lockClient.release(); }
+  console.log("PostgreSQL isolation self-test passed (real migrations/repeatability, non-owner RLS, privileges, transaction context, rollback and lock contention)");
+} finally {
+  if (client) { await client.query("ROLLBACK").catch(() => {}); await client.query("RESET ROLE").catch(() => {}); client.release(); }
+  await pool.query("DELETE FROM pointai_playbooks WHERE entry->>'tenantId' = ANY($1::text[])", [[ownerA, ownerB]]).catch(() => {});
+  await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [[ownerA, ownerB]]).catch(() => {});
+  await pool.end(); await rm(root, { recursive: true, force: true });
+}

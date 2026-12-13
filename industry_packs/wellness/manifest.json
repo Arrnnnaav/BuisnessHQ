@@ -1,0 +1,27 @@
+{
+  "id": "wellness",
+  "name": "Wellness & Fitness",
+  "version": "1.0.0",
+  "kind": "onboarding",
+  "industry": "Wellness and fitness",
+  "goals": [
+    "Increase appointment enquiries",
+    "Improve service information"
+  ],
+  "checklist": [
+    "Verify service scope and practitioner qualifications",
+    "Document booking, cancellation and consent policies",
+    "Exclude sensitive health details from public content and ordinary CRM notes"
+  ],
+  "templates": [
+    {
+      "title": "Prepare an appointment enquiry",
+      "detail": "Record service and scheduling preferences without collecting sensitive health information."
+    },
+    {
+      "title": "Review a service page",
+      "detail": "Use owner-verified service descriptions; exclude unsupported medical outcome claims."
+    }
+  ],
+  "externalEffects": false
+}

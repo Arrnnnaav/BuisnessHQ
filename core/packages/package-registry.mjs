@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
+import { writeJsonAtomically } from "../storage/atomic-json.mjs";
 
 export const PACKAGE_TYPES = ["plugin", "skill", "agent", "mcp"];
 const safeId = /^[a-z0-9][a-z0-9._-]*$/;
@@ -43,7 +43,7 @@ export class FirstPartyPackageRegistry {
     catch (error) { if (error.code !== "ENOENT") throw error; }
     return this;
   }
-  async save() { if (this.stateFile) { await mkdir(dirname(this.stateFile), { recursive: true }); await writeFile(this.stateFile, JSON.stringify([...this.packages.values()], null, 2)); } }
+  async save() { if (this.stateFile) await writeJsonAtomically(this.stateFile, [...this.packages.values()]); }
   publish(manifest) {
     const result = validatePackageManifest(manifest);
     if (!result.valid) throw new Error(result.errors.join(", "));

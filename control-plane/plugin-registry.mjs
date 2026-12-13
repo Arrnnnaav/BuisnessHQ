@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { writeJsonAtomically } from "../core/storage/atomic-json.mjs";
 import { checksum, signPackage, verifyPackage } from "./package-signing.mjs";
 
 // The plugin registry (ruling R6, section 5 of the operator plan).
@@ -55,11 +56,11 @@ export class PluginRegistry {
 
   async save() {
     if (!this.stateFile) return;
-    await writeFile(this.stateFile, JSON.stringify({
+    await writeJsonAtomically(this.stateFile, {
       plugins: [...this.plugins.values()],
       versions: [...this.versions.values()],
       rollouts: [...this.rollouts.values()],
-    }, null, 2));
+    });
   }
 
   // ---- Catalogue ------------------------------------------------------------------

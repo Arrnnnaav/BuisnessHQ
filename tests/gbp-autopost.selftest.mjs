@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { GbpAutoPost, chooseGbpTopic } from "../core/gbp/auto-post.mjs";
+import { BusinessProfileClient } from "../integrations/google/business-profile/client.mjs";
+
+const tenant = { profile: { businessName: "North Print", city: "Pune", website: "https://north.example", externalWritesEnabled: true }, catalog: [{ id: "c1", name: "Poster printing", description: "Custom posters printed on durable paper for shops, local events and offices.", active: true }] };
+assert.equal(chooseGbpTopic(tenant)?.evidence.catalogId, "c1");
+assert.equal(chooseGbpTopic({ ...tenant, profile: { ...tenant.profile, website: "http://north.example" } }), null);
+assert.equal(chooseGbpTopic(tenant, [{ sourceId: chooseGbpTopic(tenant).sourceId }]), null);
+
+let now = Date.parse("2026-10-16T00:00:00Z"); let created = 0; const posts = [];
+const vault = { get: () => JSON.stringify({ accessToken: "token", refreshToken: "refresh", expiresAt: now + 100_000_000 }), remove: async () => {} };
+const review = { name: "accounts/a/locations/l/reviews/r1", comment: "Helpful service", starRating: "FIVE" };
+const clientFactory = () => ({ listAccounts: async () => [{ name: "accounts/a" }], listLocations: async () => [{ postParent: "accounts/a/locations/l", title: "North Print" }], listPosts: async () => posts, createPost: async (_, summary) => { created++; const post = { name: `accounts/a/locations/l/localPosts/${created}`, summary, state: "PROCESSING" }; posts.push(post); return post; }, listReviews: async () => [review], replyToReview: async (_, comment) => { review.reviewReply = { comment }; return review.reviewReply; } });
+const service = new GbpAutoPost({ tenants: { get: async () => tenant }, vault, oauth: {}, clientFactory, clock: () => now });
+await service.enable("owner", "accounts/a/locations/l");
+assert.equal((await service.tick("owner")).status, "submitted");
+assert.equal(created, 1);
+assert.equal((await service.reviews("owner", "accounts/a/locations/l")).length, 1);
+await assert.rejects(service.reviews("owner", "accounts/a/locations/other"), /connected/);
+assert.deepEqual(await service.replyToReview("owner", review.name, "Thanks for visiting"), { comment: "Thanks for visiting" });
+await assert.rejects(service.replyToReview("owner", review.name, "Overwrite"), /already has a reply/);
+let providerRequest;
+const client = new BusinessProfileClient({ accessToken: "synthetic", fetchImpl: async (url, options) => { providerRequest = { url, options }; return { ok: true, json: async () => ({ comment: "Thank you" }) }; } });
+await client.replyToReview(review.name, "Thank you");
+assert.equal(providerRequest.url, `https://mybusiness.googleapis.com/v4/${review.name}/reply`);
+assert.equal(providerRequest.options.method, "PUT");
+await assert.rejects(client.replyToReview("accounts/a/locations/other/reviews/r1/extra", "Thanks"), /Choose a review/);
+assert.equal((await service.tick("owner")).status, "waiting");
+now += 8 * 24 * 60 * 60_000;
+assert.equal((await service.tick("owner")).status, "needs-fresh-facts");
+assert.equal(created, 1);
+tenant.profile.externalWritesEnabled = false;
+assert.equal((await service.tick("owner")).status, "paused");
+await service.disable("owner");
+assert.equal((await service.tick("owner")).status, "off");
+console.log("GBP autopost self-test passed");

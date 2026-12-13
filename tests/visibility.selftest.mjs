@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { VisibilityStore, compareVisibility, visibilityReport } from "../plugins/seo/visibility-store.mjs";
+
+const root = await mkdtemp(join(tmpdir(), "businessos-visibility-"));
+const input = { prompt: "Who prints business cards locally?", engine: "Search example", locale: "en-IN Pune", context: "Web, signed out, default model", checkedAt: "2026-01-01T10:00:00Z", evidence: "Synthetic answer observation", brandMentioned: null, answerCorrect: null, citations: [] };
+try {
+  const stateFile = join(root, "visibility.json"); const store = new VisibilityStore({ stateFile }); await store.load();
+  const saved = await store.addPrompt("a", { ...input, tenantId: "b" });
+  assert.equal(saved.tenantId, "a"); assert.equal(store.listPrompts("a").length, 1); assert.deepEqual(store.listPrompts("b"), []);
+  await assert.rejects(store.addPrompt("a", input), (error) => error.status === 409);
+  await assert.rejects(store.addPrompt("a", { ...input, engine: "" }), (error) => error.status === 400);
+  await assert.rejects(store.removePrompt("b", saved.id), (error) => error.status === 404);
+  const first = await store.add("a", { ...input, tenantId: "b", provenance: "provider_verified" });
+  assert.equal(first.tenantId, "a"); assert.equal(first.provenance, "owner_recorded");
+  assert.deepEqual(store.list("b"), []);
+  const concurrent = await Promise.all(Array.from({ length: 10 }, () => store.add("a", input)));
+  assert.equal(store.list("a").length, 11); assert.equal(new Set(concurrent.map((record) => record.id)).size, 10);
+  const second = await store.add("a", { ...input, checkedAt: "2026-01-02T10:00:00+05:30", brandMentioned: false });
+  assert.equal(second.checkedAt, "2026-01-02T04:30:00.000Z");
+  assert.equal(compareVisibility(store.list("a"))[0].mentionChange, null, "Unknown must not become zero");
+  await store.add("a", { ...input, checkedAt: "2026-01-03T10:00:00Z", brandMentioned: true, citations: ["https://example.test/a", "https://example.test/a"] });
+  assert.equal(compareVisibility(store.list("a"))[0].mentionChange, 1);
+  const report = visibilityReport(store.list("a"), { asOf: "2026-01-09T00:00:00Z", days: 7 });
+  assert.equal(report.current.questions, 1, "repeated observations count as one question context");
+  assert.equal(report.current.mentioned, 1); assert.equal(report.current.recordedCitations, 1);
+  assert.equal(report.previous.questions, 1); assert.equal(report.matched[0].mentionChange, null, "unknown previous result stays unknown");
+  assert.equal(visibilityReport(store.list("b"), { asOf: "2026-01-09T00:00:00Z" }).current.questions, 0);
+  assert.throws(() => visibilityReport([], { days: 0 }), /Invalid report window/);
+  await store.add("a", { ...input, context: "Different model" });
+  assert.equal(compareVisibility(store.list("a")).length, 2);
+  const copy = store.list("a"); copy[0].evidence = "changed"; assert.notEqual(store.list("a")[0].evidence, "changed");
+  await assert.rejects(store.remove("b", first.id), /not found/);
+  for (const changes of [{ prompt: "" }, { citations: ["javascript:alert(1)"] }, { sourceUrl: "https://user:secret@example.test" }, { brandMentioned: "false" }, { checkedAt: "2026-01-01" }, { evidence: "" }, { checkedAt: "2999-01-01T00:00:00Z" }]) await assert.rejects(store.add("a", { ...input, ...changes }));
+  const restored = new VisibilityStore({ stateFile }); await restored.load(); assert.deepEqual(restored.list("a"), store.list("a")); assert.deepEqual(restored.listPrompts("a"), [saved]);
+  await restored.remove("a", first.id); assert.equal(restored.list("a").length, 13);
+  await restored.removePrompt("a", saved.id); assert.deepEqual(restored.listPrompts("a"), []);
+  const blocked = join(root, "parent-file"); await writeFile(blocked, "keep");
+  const failing = new VisibilityStore({ stateFile: join(blocked, "state.json") }); await assert.rejects(failing.add("a", input)); assert.deepEqual(failing.list("a"), []);
+  await assert.rejects(failing.addPrompt("a", input)); assert.deepEqual(failing.listPrompts("a"), []);
+  await writeFile(stateFile, "broken"); await assert.rejects(new VisibilityStore({ stateFile }).load());
+  console.log("visibility self-test passed (scope, durable observations and prompts, comparison context, unknowns and failed writes)");
+} finally { await rm(root, { recursive: true, force: true }); }

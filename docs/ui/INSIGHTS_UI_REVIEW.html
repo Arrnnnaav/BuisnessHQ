@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317303a'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-size='20' fill='white'%3EB%3C/text%3E%3C/svg%3E">
+<title>BusinessOS insights UI review</title>
+<style>
+:root { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; color: #17303a; background: #f3f6f6; font-size: 15px; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #388ba4; outline-offset: 3px; }
+.review-note { background: #fceecb; color: #634b19; padding: 9px 18px; text-align: center; font-size: 12px; }
+.app { display: flex; min-height: 100dvh; }
+.nav { width: 240px; flex: none; padding: 28px 13px; background: #eaf0f0; border-right: 1px solid #d7e2e4; }
+.brand { display: flex; align-items: center; gap: 11px; padding: 0 13px 31px; }
+.mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: #17303a; color: #fff; font-weight: 750; font-size: 18px; }
+.brand b { display: block; letter-spacing: -.04em; }
+.brand small, .nav-group p { color: #60757d; font-size: 11px; }
+.nav-group { margin-bottom: 26px; }
+.nav-group p { margin: 0 10px 8px; font-weight: 650; }
+.nav-item { display: block; padding: 10px 12px; color: #405b62; font-size: 13px; border-radius: 8px; }
+.nav-item.active { color: #075f78; background: #d9e8ec; box-shadow: inset 3px 0 #075f78; font-weight: 650; }
+main { width: min(100%, 1370px); padding: 41px clamp(22px, 3.7vw, 58px) 90px; }
+.top { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+.top small { color: #60757d; font-size: 12px; }
+h1 { font-size: clamp(34px, 3vw, 42px); letter-spacing: -.06em; line-height: 1; margin: 7px 0 0; }
+.period { border: 1px solid #d7e2e4; border-radius: 8px; background: #fff; padding: 9px 12px; font-size: 12px; color: #526973; }
+.summary { color: #526973; margin: 24px 0 22px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #d7e2e4; border-radius: 14px; background: #fff; overflow: hidden; }
+.kpi { padding: 20px 21px; min-height: 128px; display: grid; align-content: space-between; }
+.kpi + .kpi { border-left: 1px solid #d7e2e4; }
+.kpi span { color: #526973; font-size: 12px; font-weight: 600; }
+.kpi strong { font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.055em; }
+.kpi small { color: #526973; font-size: 11px; }
+.kpi .rise { color: #166a48; font-weight: 650; }
+.kpi .fall { color: #9c491b; font-weight: 650; }
+.insights { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(260px, .85fr); gap: 16px; margin-top: 17px; }
+.chart-card, .sources, .queue, .tasks { border-radius: 14px; border: 1px solid #d7e2e4; }
+.chart-card { background: #17303a; color: #f5fbfa; padding: 24px 27px 23px; }
+.section-top { display: flex; justify-content: space-between; align-items: end; gap: 15px; }
+.section-top small { color: #b4cbd0; font-size: 11px; }
+.section-top h2 { font-size: 21px; letter-spacing: -.04em; margin: 5px 0 0; }
+.chart-card .section-top b { color: #71ded3; font-size: 12px; white-space: nowrap; }
+.chart-card p { font-size: 12px; color: #b4cbd0; margin: 13px 0 16px; line-height: 1.45; }
+.legend { display: flex; gap: 16px; color: #b4cbd0; font-size: 11px; }
+.legend span { display: flex; gap: 6px; align-items: center; }
+.legend i { width: 9px; height: 9px; border-radius: 2px; background: #71ded3; }
+.legend .prior { background: #66868c; }
+.plot { height: 184px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 16px; background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), #34505a calc(25% - 1px), #34505a 25%); border-bottom: 1px solid #38525b; }
+.plot-day { display: grid; grid-template-rows: minmax(0, 1fr) 23px; }
+.bars { display: flex; align-items: end; justify-content: center; gap: 4px; }
+.bars i { width: min(20px, 37%); border-radius: 3px 3px 0 0; background: #66868c; }
+.bars i:last-child { background: #71ded3; }
+.plot-day small { color: #b4cbd0; font-size: 11px; text-align: center; padding-top: 4px; }
+.sources { padding: 24px; background: #fff; }
+.sources .section-top small { color: #526973; }
+.sources p { color: #526973; font-size: 12px; line-height: 1.5; margin: 13px 0 24px; }
+.source { margin-bottom: 17px; }
+.source > div:first-child { display: flex; justify-content: space-between; font-size: 12px; }
+.track { height: 7px; border-radius: 99px; background: #e8eef0; margin-top: 8px; overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: inherit; background: #075f78; }
+.work { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(260px, .85fr); gap: 16px; margin-top: 17px; align-items: start; }
+.queue, .tasks { background: #fff; padding: 23px 24px; }
+.queue { border-left: 5px solid #075f78; }
+.queue .section-top small, .tasks .section-top small { color: #526973; }
+.queue .section-top b { font-size: 12px; color: #075f78; }
+.work-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 0; border-top: 1px solid #d7e2e4; }
+.work-row:first-of-type { margin-top: 17px; }
+.work-row strong { display: block; font-size: 13px; }
+.work-row small { color: #526973; font-size: 11px; display: block; margin-top: 4px; }
+.work-row span:last-child { color: #075f78; font-size: 12px; font-weight: 650; }
+.tasks p { border-top: 1px solid #d7e2e4; padding-top: 15px; margin: 18px 0 0; font-size: 12px; color: #526973; }
+.help { position: fixed; right: 22px; bottom: 18px; border: 0; border-radius: 99px; background: #075f78; color: #fff; padding: 12px 17px; font-size: 13px; font-weight: 650; }
+@media (max-width: 1040px) { .insights, .work { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .app { display: block; }
+  .nav { width: 100%; padding: 7px 11px; overflow-x: auto; white-space: nowrap; }
+  .brand, .nav-group p { display: none; }
+  .nav-group { display: inline-flex; margin: 0 8px 0 0; }
+  .nav-item { display: inline-block; min-height: 44px; }
+  main { padding: 28px 16px 90px; }
+  .top { align-items: start; }
+  .period { font-size: 11px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi { padding: 15px; min-height: 110px; }
+  .kpi:nth-child(3) { border-left: 0; }
+  .kpi:nth-child(n+3) { border-top: 1px solid #d7e2e4; }
+  .kpi strong { font-size: 28px; }
+  .chart-card, .sources, .queue, .tasks { padding: 19px; }
+  .plot { height: 155px; }
+  .help { right: 12px; bottom: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) { button { transition: background-color 120ms ease, transform 120ms ease; } button:active { transform: scale(.98); } }
+</style>
+</head>
+<body>
+<div class="review-note">Illustrative UI review. All numbers are sample data; the live product only shows metrics it can verify from the owner's records.</div>
+<div class="app">
+  <nav class="nav" aria-label="Example navigation">
+    <div class="brand"><span class="mark">B</span><span><b>BusinessOS</b><small>Business workspace</small></span></div>
+    <div class="nav-group"><p>Core</p><span class="nav-item active">Today</span><span class="nav-item">Company Brain</span><span class="nav-item">Needs You</span><span class="nav-item">Tasks</span></div>
+    <div class="nav-group"><p>Growth apps</p><span class="nav-item">CRM</span><span class="nav-item">SEO</span><span class="nav-item">Google Business</span></div>
+    <div class="nav-group"><p>Platform</p><span class="nav-item">Connections</span><span class="nav-item">Activity</span><span class="nav-item">Settings</span></div>
+  </nav>
+  <main>
+    <div class="top"><div><small>Workspace</small><h1>Today</h1></div><span class="period">Last 7 days vs previous 7 days</span></div>
+    <p class="summary">Your leads are up. Two decisions and one follow-up need you today.</p>
+    <div class="kpis" aria-label="Sample business snapshot">
+      <div class="kpi"><span>Leads added</span><strong>18</strong><small class="rise">↑ 5 (38%) vs previous 7 days</small></div>
+      <div class="kpi"><span>Tasks completed</span><strong>12</strong><small class="rise">↑ 3 (33%) vs previous 7 days</small></div>
+      <div class="kpi"><span>Needs your review</span><strong>2</strong><small>Waiting now</small></div>
+      <div class="kpi"><span>Follow-ups overdue</span><strong>1</strong><small class="fall">Open lead record</small></div>
+    </div>
+    <div class="insights">
+      <section class="chart-card" aria-labelledby="trend-title"><div class="section-top"><div><small>Customer activity</small><h2 id="trend-title">Leads added</h2></div><b>Open CRM ↗</b></div><p>CRM records added each day. Previous bars show the same weekdays one week earlier; CSV imports count when imported.</p><div class="legend"><span><i></i>Last 7 days</span><span><i class="prior"></i>Previous 7 days</span></div>
+        <div class="plot" role="img" aria-label="Sample chart: 18 leads added this week, 13 the previous week">
+          <div class="plot-day"><div class="bars"><i style="height:25%"></i><i style="height:50%"></i></div><small>Sun</small></div>
+          <div class="plot-day"><div class="bars"><i style="height:50%"></i><i style="height:50%"></i></div><small>Mon</small></div>
+          <div class="plot-day"><div class="bars"><i style="height:25%"></i><i style="height:75%"></i></div><small>Tue</small></div>
+          <div class="plot-day"><div class="bars"><i style="height:50%"></i><i style="height:50%"></i></div><small>Wed</small></div>
+          <div class="plot-day"><div class="bars"><i style="height:50%"></i><i style="height:100%"></i></div><small>Thu</small></div>
+          <div class="plot-day"><div class="bars"><i style="height:75%"></i><i style="height:50%"></i></div><small>Fri</small></div>
+          <div class="plot-day"><div class="bars"><i style="height:50%"></i><i style="height:75%"></i></div><small>Sat</small></div>
+        </div>
+      </section>
+      <section class="sources" aria-labelledby="source-title"><div class="section-top"><div><small>Recorded sources</small><h2 id="source-title">Where leads came from</h2></div></div><p>Owner-entered source on all CRM leads. These numbers are not verified ad attribution.</p><div class="source"><div><span>Website</span><b>9</b></div><div class="track"><i style="width:100%"></i></div></div><div class="source"><div><span>Referral</span><b>5</b></div><div class="track"><i style="width:56%"></i></div></div><div class="source"><div><span>Phone</span><b>3</b></div><div class="track"><i style="width:33%"></i></div></div><div class="source"><div><span>Other</span><b>1</b></div><div class="track"><i style="width:11%"></i></div></div></section>
+    </div>
+    <div class="work"><section class="queue" aria-labelledby="review-title"><div class="section-top"><div><small>Decisions</small><h2 id="review-title">Needs your review <small>2</small></h2></div><b>Open review queue</b></div><div class="work-row"><span><strong>Review the proposed website FAQ update</strong><small>External change requires approval</small></span><span>Review</span></div><div class="work-row"><span><strong>Review this week's business post</strong><small>Public post requires approval</small></span><span>Review</span></div></section><section class="tasks" aria-labelledby="tasks-title"><div class="section-top"><div><small>Your work</small><h2 id="tasks-title">Next on your list</h2></div></div><p>Call the open lead with an overdue follow-up date. Then check the latest website finding.</p></section></div>
+  </main>
+  <button type="button" class="help" onclick="document.getElementById('review-dialog').showModal()">Help</button>
+</div>
+<dialog id="review-dialog"><p>This is an offline visual review with illustrative numbers. BusinessOS connects these views to your own records.</p><form method="dialog"><button>Close</button></form></dialog>
+</body>
+</html>

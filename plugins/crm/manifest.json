@@ -2,7 +2,7 @@
   "id": "crm",
   "name": "Customer Relationship Manager",
   "version": "1.0.0",
-  "description": "Complete CRM system for managing leads, customers, communications, and sales pipeline",
+  "description": "Manage contacts, leads, appointments, follow-ups, activity history and linked quotes. Public booking and inbound messages require a separate hosted service.",
   "author": {
     "name": "BusinessOS Team",
     "email": "team@businessos.example.com"
@@ -28,6 +28,11 @@
           "size": "large"
         }
       ]
+    },
+    "release": {
+      "stage": "pilot",
+      "customerAvailable": true,
+      "limitation": "The desktop workspace cannot receive public booking requests, website enquiries or inbound email/WhatsApp webhooks directly. Those features need a separately hosted HTTPS service and a tested connection to the workspace. Manual records work locally. Provider features require your own accounts; external writes must be enabled for sends."
     }
   },
   "dependencies": [],
@@ -46,56 +51,12 @@
   "permissions": {
     "required": [
       "read:crm",
-      "write:crm",
-      "execute:lead_creation",
-      "execute:lead_qualification",
-      "execute:opportunity_management"
+      "write:crm"
     ],
-    "optional": [
-      "write:quotations",
-      "write:projects",
-      "execute:lead_nurturing",
-      "execute:customer_segmentation",
-      "execute:forecasting",
-      "read:quotations",
-      "write:quotations",
-      "read:projects",
-      "write:projects",
-      "read:catalog",
-      "write:catalog",
-      "read:pricing",
-      "write:pricing",
-      "read:content",
-      "write:content",
-      "read:reviews",
-      "write:reviews",
-      "read:google_business",
-      "write:google_business",
-      "read:seo",
-      "write:seo",
-      "read:analytics",
-      "write:analytics"
-    ]
+    "optional": []
   },
-  "fileStructure": {
-    "api": "api/",
-    "dashboard": "dashboard/",
-    "widgets": "widgets/",
-    "tools": "tools/",
-    "agents": "agents/",
-    "skills": "skills/",
-    "workflows": "workflows/",
-    "events": "events/",
-    "settings": "settings/",
-    "migrations": "migrations/",
-    "health": "health-checks/"
-  },
-  "scripts": {
-    "install": "node scripts/install.js",
-    "uninstall": "node scripts/uninstall.js",
-    "update": "node scripts/update.js",
-    "healthCheck": "node scripts/health-check.js"
-  },
+  "fileStructure": {},
+  "scripts": {},
   "assets": {
     "icon": "/assets/icons/crm.svg",
     "screenshots": [
@@ -115,5 +76,6 @@
     "opportunity-tracking",
     "customer-service"
   ],
-  "category": "business"
+  "category": "business",
+  "capabilities": []
 }

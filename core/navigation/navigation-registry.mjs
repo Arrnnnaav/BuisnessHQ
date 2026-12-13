@@ -10,6 +10,15 @@ const CORE = [
   { id: "ask", title: "Ask BusinessOS", icon: "✦", route: "/ask" },
   { id: "business-profile", title: "Business Profile", icon: "◎", route: "/business-profile" },
   { id: "tasks", title: "Tasks", icon: "✓", route: "/tasks", badge: "tasksDue" },
+  { id: "accounting", title: "Accounting", icon: "¤", route: "/accounting" },
+  { id: "financial-reports", title: "Reports", icon: "▧", route: "/financial-reports" },
+  { id: "receivables", title: "Invoices", icon: "▤", route: "/receivables" },
+  { id: "payables", title: "Bills & Expenses", icon: "▥", route: "/payables" },
+  { id: "bank-reconciliation", title: "Bank Reconciliation", icon: "⇄", route: "/bank-reconciliation" },
+  { id: "billing", title: "Create Bill", icon: "₹", route: "/billing" },
+  { id: "whatsapp-automation", title: "WhatsApp", icon: "◉", route: "/whatsapp-automation" },
+  { id: "social-publishing", title: "Social Calendar", icon: "◆", route: "/social-publishing" },
+  { id: "pointai-guide", title: "PointAI Guide", icon: "◇", route: "/pointai-guide" },
 ];
 
 const PLATFORM = [
