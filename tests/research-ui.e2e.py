@@ -1571,9 +1571,12 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
                 ),
                 times=1,
             )
-            # Activity lives under the folded "More tools" sidebar group.
-            if page.get_by_role("button", name="More tools").get_attribute("aria-expanded") == "false":
-                page.get_by_role("button", name="More tools").click()
+            # Activity lives under the folded "More tools" sidebar group. In icon-only
+            # (narrow or high-zoom) mode the group header is hidden and every link shows.
+            page.get_by_role("link", name="Settings", exact=True).wait_for()  # menu loaded
+            more_tools = page.get_by_role("button", name="More tools")
+            if more_tools.is_visible() and more_tools.get_attribute("aria-expanded") == "false":
+                more_tools.click()
             page.get_by_role("link", name="Activity", exact=True).click()
             page.get_by_role("heading", name="Activity unavailable").wait_for(
                 timeout=5000
