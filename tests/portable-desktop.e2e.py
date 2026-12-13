@@ -110,7 +110,7 @@ try:
         page.get_by_label("Industry", exact=True).fill("Professional services")
         page.get_by_label("Country", exact=True).fill("India")
         page.get_by_label("Business time zone").fill("Asia/Kolkata")
-        page.get_by_label("Business currency (ISO code)").fill("INR")
+        page.get_by_label("Business currency").fill("INR")
         page.get_by_role("button", name="Save profile").click()
         page.get_by_text("Profile saved").wait_for()
         page.get_by_role("link", name="Tasks", exact=True).click()

@@ -361,6 +361,9 @@ with tempfile.TemporaryDirectory(prefix="businessos-sync-ui-") as root:
                 a.get_by_role("button", name="Create pairing request").click()
             a.get_by_role("button", name="Cancel pairing request").click()
             a.get_by_text("Pairing request canceled.", exact=True).wait_for()
+            # Activity lives under the folded "More tools" sidebar group.
+            if a.get_by_role("button", name="More tools").get_attribute("aria-expanded") == "false":
+                a.get_by_role("button", name="More tools").click()
             a.get_by_role("link", name="Activity", exact=True).click()
             a.locator("summary", has_text="System events").click()
             with a.expect_download() as support_download:

@@ -195,6 +195,9 @@ try:
         page.evaluate("window.confirm = () => true")
         quote.get_by_role("button", name="Approve exact quote").click()
         quote.get_by_role("button", name="Download printable quote").wait_for()
+        # Activity lives under the folded "More tools" sidebar group.
+        if page.get_by_role("button", name="More tools").get_attribute("aria-expanded") == "false":
+            page.get_by_role("button", name="More tools").click()
         page.get_by_role("link", name="Activity", exact=True).click()
         page.locator("summary", has_text="System events").click()
         page.get_by_text("The event log passed its consistency check.", exact=False).wait_for()
