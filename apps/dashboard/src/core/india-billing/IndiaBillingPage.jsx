@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { localDate } from "../local-date.js";
 import { GST_STATES } from "./gst-states.js";
+// Same calculator the server runs when the bill is issued, so the preview cannot disagree.
+import { calculateIndiaBill } from "../../../../../core/accounting/india-bill-calculator.mjs";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
 import {
@@ -565,6 +567,21 @@ export function IndiaBillingPage() {
                 }
               />
             </label>
+            {(() => {
+              let preview = null;
+              try { preview = calculateIndiaBill({ ...bill, lines: normalizedLines(), supplierStateCode: config.supplier.stateCode }).totals; } catch { preview = null; }
+              return preview ? (
+                <div className="billing-preview" role="status" aria-label="Bill totals before issuing">
+                  <span>Taxable {money(preview.taxableMinor, "INR")}</span>
+                  {preview.cgstMinor ? <span>CGST {money(preview.cgstMinor, "INR")}</span> : null}
+                  {preview.sgstMinor ? <span>SGST {money(preview.sgstMinor, "INR")}</span> : null}
+                  {preview.igstMinor ? <span>IGST {money(preview.igstMinor, "INR")}</span> : null}
+                  {preview.cessMinor ? <span>Cess {money(preview.cessMinor, "INR")}</span> : null}
+                  <strong>Total {money(preview.totalMinor, "INR")}</strong>
+                  <small className="muted">Check these before issuing: an issued bill cannot be changed.</small>
+                </div>
+              ) : <p className="muted">Fill in the items to see the tax and total before issuing.</p>;
+            })()}
             <button className="btn btn-primary" disabled={Boolean(busy)}>
               {busy === "issue" ? "Issuing…" : "Issue and record sale"}
             </button>

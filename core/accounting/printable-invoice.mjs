@@ -1,4 +1,5 @@
 import { currencyDigits } from "../data/quote-money.mjs";
+import { gstStateName } from "./gst-states.mjs";
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 
@@ -21,7 +22,7 @@ export function printableInvoice({ invoice, payments = [], credits = [] } = {}) 
   if (tax && tax.taxableMinor + tax.cgstMinor + tax.sgstMinor + tax.igstMinor !== invoice.totalMinor) throw new Error("Invoice tax does not match its total");
   const percent = (basisPoints) => `${basisPoints / 100}%`;
   const taxRows = tax ? `<p><span>Taxable value</span><span>${money(tax.taxableMinor)}</span></p>${tax.cgstMinor ? `<p><span>CGST ${percent(tax.rateBasisPoints / 2)}</span><span>${money(tax.cgstMinor)}</span></p><p><span>SGST ${percent(tax.rateBasisPoints / 2)}</span><span>${money(tax.sgstMinor)}</span></p>` : ""}${tax.igstMinor ? `<p><span>IGST ${percent(tax.rateBasisPoints)}</span><span>${money(tax.igstMinor)}</span></p>` : ""}` : "";
-  const taxDetails = tax ? `<p>${tax.supplierGstin ? `Seller GSTIN ${escapeHtml(tax.supplierGstin)}<br>` : ""}Place of supply: state ${escapeHtml(tax.placeOfSupplyStateCode)}${tax.hsnSac ? `<br>HSN/SAC ${escapeHtml(tax.hsnSac)}` : ""}</p>` : "";
+  const taxDetails = tax ? `<p>${tax.supplierGstin ? `Seller GSTIN ${escapeHtml(tax.supplierGstin)}<br>` : ""}Place of supply: ${escapeHtml(`${tax.placeOfSupplyStateCode}-${gstStateName(tax.placeOfSupplyStateCode)}`.replace(/-$/, ""))}${tax.hsnSac ? `<br>HSN/SAC ${escapeHtml(tax.hsnSac)}` : ""}</p>` : "";
   const party = (record) => Object.values(record ?? {}).filter(Boolean).map(escapeHtml).join("<br>");
   const postedPayments = payments.filter((item) => item.status === "posted" && item.reversal?.status !== "posted").reduce((sum, item) => sum + item.amountMinor, 0);
   const postedCredits = credits.filter((item) => item.status === "posted" && item.reversal?.status !== "posted").reduce((sum, item) => sum + item.amountMinor, 0);
