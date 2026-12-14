@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import re
 import time
 from urllib.request import urlopen
 
@@ -131,7 +132,7 @@ try:
         prospect.wait_for()
         prospect.get_by_role("link", name="Create a quote for this lead").click()
         # Like an owner, start typing once the form shows the lead's customer.
-        customer = page.get_by_label("Customer", exact=True)
+        customer = page.locator("form label", has_text=re.compile(r"^Customer")).locator("select")
         deadline = time.time() + 30
         while not customer.input_value():
             if time.time() > deadline:

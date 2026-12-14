@@ -642,11 +642,13 @@ async function handleRequest(req, res) {
       if (req.method === "POST") { const result = await bankReconciliation.importStatement(user.id, await parseJsonBody(req, 4_000_000)); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.statement-imported", ownerId: user.id, statementId: result.id, lines: result.lines.length }, result), 201); }
       return json(res, { error: "Unsupported statement action" }, 405);
     }
-    const bankStatementRoute = url.pathname.match(/^\/api\/bank-reconciliation\/statements\/([^/]+)(?:\/(complete)|\/lines\/([^/]+)\/(match|unmatch|candidates|adjustment))?$/);
+    const bankStatementRoute = url.pathname.match(/^\/api\/bank-reconciliation\/statements\/([^/]+)(?:\/(complete)|\/lines\/([^/]+)\/(match|match-group|unmatch|candidates|group-candidates|adjustment))?$/);
     if (bankStatementRoute) {
       const statementId = decodeURIComponent(bankStatementRoute[1]); const lineId = bankStatementRoute[3] && decodeURIComponent(bankStatementRoute[3]); const action = bankStatementRoute[2] ?? bankStatementRoute[4];
       if (!action && req.method === "GET") return json(res, { statement: bankReconciliation.statement(user.id, statementId), suggestions: bankReconciliation.suggestions(user.id, statementId) });
       if (action === "candidates" && req.method === "GET") return json(res, bankReconciliation.candidates(user.id, statementId, lineId));
+      if (action === "group-candidates" && req.method === "GET") return json(res, bankReconciliation.groupCandidates(user.id, statementId, lineId));
+      if (action === "match-group" && req.method === "POST") { const { entryIds } = await body(req); const result = await bankReconciliation.matchGroup(user.id, statementId, lineId, entryIds); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-matched", ownerId: user.id, statementId, lineId, journalIds: entryIds }, result)); }
       if (action === "match" && req.method === "POST") { const { entryId } = await body(req); const result = await bankReconciliation.match(user.id, statementId, lineId, entryId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-matched", ownerId: user.id, statementId, lineId, journalId: entryId }, result)); }
       if (action === "unmatch" && req.method === "POST") { const result = await bankReconciliation.unmatch(user.id, statementId, lineId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-unmatched", ownerId: user.id, statementId, lineId }, result)); }
       if (action === "adjustment" && req.method === "POST") { const result = await bankReconciliation.recordAdjustment(user.id, statementId, lineId, await body(req)); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.adjustment-posted", ownerId: user.id, statementId, lineId, journalId: result.entry.id }, result), 201); }
