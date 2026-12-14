@@ -18,7 +18,7 @@ import { NO, YES } from "./confirm-words.js";
 const SpeechRecognition = typeof window !== "undefined" ? window.SpeechRecognition ?? window.webkitSpeechRecognition : undefined;
 const canRecord = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== "undefined";
 const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
-const EXAMPLES = ["What can I do here?", "Open invoices", "How do I record a supplier bill?", "Remind me to call the printer on Friday", "Where is the save button?"];
+const EXAMPLES = ["What can I do here?", "Who do I need to follow up with?", "What appointments do I have today?", "Open invoices", "Remind me to call the printer on Friday", "Where is the save button?"];
 
 const blobToBase64 = (blob) => new Promise((resolve, reject) => {
   const reader = new FileReader();

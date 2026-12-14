@@ -35,7 +35,7 @@ function AppCard({ app, busy, onInstall, onUpdate }) {
   return (
     <div className="card market-card">
       <div>
-        <b>{app.name}</b>
+        <h3 className="market-card-title" id={`market-${app.id}`}>{app.name}</h3>
         <p className="muted">{app.description}</p>
         <small className="muted">
           v{app.installed ? app.installedVersion : app.version}
@@ -47,7 +47,7 @@ function AppCard({ app, busy, onInstall, onUpdate }) {
       <div className="market-actions">
         {app.installed ? (
           <>
-            <Link className="btn" to={`/apps/${app.id}`}>Open</Link>
+            <Link className="btn" to={`/apps/${app.id}`} aria-describedby={`market-${app.id}`}>Open</Link>
             {app.updateAvailable && (
               <button className="btn btn-primary" disabled={busy} onClick={() => onUpdate(app.id)}>
                 Update to {app.version}
@@ -55,7 +55,7 @@ function AppCard({ app, busy, onInstall, onUpdate }) {
             )}
           </>
         ) : (
-          <button className="btn btn-primary" disabled={busy || readiness.installable === false} onClick={() => onInstall(app.id)}>
+          <button className="btn btn-primary" aria-describedby={`market-${app.id}`} disabled={busy || readiness.installable === false} onClick={() => onInstall(app.id)}>
             {busy ? "Adding…" : readiness.installable === false ? "Not ready" : "Add to my business"}
           </button>
         )}

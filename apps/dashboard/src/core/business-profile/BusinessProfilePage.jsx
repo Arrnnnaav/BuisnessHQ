@@ -3,6 +3,8 @@ import { api } from "../../services/api.js";
 import { useUnsavedGuard } from "../../hooks/useUnsavedGuard.js";
 
 const basicFields = [["businessName", "Business name"], ["industry", "Industry"], ["country", "Country"]];
+// Field types and autofill hints so browsers and assistive tech know what each one is (WCAG 1.3.5).
+const INPUT_PURPOSE = { legalName: { autoComplete: "organization" }, website: { type: "url", autoComplete: "url" }, email: { type: "email", autoComplete: "email" }, phone: { type: "tel", autoComplete: "tel" }, address: { autoComplete: "street-address" }, city: { autoComplete: "address-level2" }, state: { autoComplete: "address-level1" }, postalCode: { autoComplete: "postal-code" } };
 const detailFields = [["legalName", "Legal business name"], ["website", "Website"], ["description", "What does the company do?"], ["email", "Business email"], ["phone", "Phone"], ["address", "Street address"], ["city", "City"], ["state", "State / province"], ["postalCode", "Postal code"]];
 const fields = [...basicFields, ...detailFields];
 const quoteSellerFields = new Set(["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"]);
@@ -89,7 +91,7 @@ export function BusinessProfilePage() {
       <details className="profile-more">
         <summary>More details <span className="muted">(optional: address, contact, goals; printed on quotes and bills)</span></summary>
         <div className="form-grid profile-form">
-          {detailFields.map(([key, label]) => <label key={key}>{label}<input maxLength={quoteSellerFields.has(key) ? 500 : 10000} value={form[key] ?? ""} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>)}
+          {detailFields.map(([key, label]) => <label key={key}>{label}<input {...(INPUT_PURPOSE[key] ?? {})} maxLength={quoteSellerFields.has(key) ? 500 : 10000} value={form[key] ?? ""} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>)}
           <label>Service areas<input value={Array.isArray(form.serviceAreas) ? form.serviceAreas.join(", ") : form.serviceAreas ?? ""} onChange={(event) => setForm({ ...form, serviceAreas: event.target.value })} /></label><label>Business goals<input value={Array.isArray(form.goals) ? form.goals.join(", ") : form.goals ?? ""} onChange={(event) => setForm({ ...form, goals: event.target.value })} /></label>
         </div>
       </details>

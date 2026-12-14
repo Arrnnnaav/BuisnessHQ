@@ -224,7 +224,9 @@ const gbp = new GbpAutoPost({ stateFile: resolve(dataRoot, "gbp-posts.json"), te
 const customerPlugins = { contacts: "crm", leads: "crm", appointments: "crm", booking_slots: "crm", projects: "projects", quotes: "quotations" };
 // The Guide is core (ruling R5): available on a workspace with nothing installed, which
 // is exactly when an owner needs to be told what to install.
-const guide = new GuideService({ lifecycle, tasks, ai, audit, pluginManager: plugins });
+// The assistant reads (never writes) CRM leads and appointments to answer "who is overdue?".
+const guideProfileZones = new Map();
+const guide = new GuideService({ lifecycle, tasks, ai, audit, pluginManager: plugins, records: (tenantId, kind) => lifecycle.list(tenantId).some((record) => record.pluginId === "crm" && record.state === "enabled") ? customerWork.list(tenantId, kind) : null, timeZoneFor: (tenantId) => guideProfileZones.get(tenantId) });
 // Internal PointAI. Element values never reach here: the browser does not collect them and
 // the matcher strips anything that arrives anyway (guide spec section 23).
 const pointai = new ElementMatcher({ ai, audit });
@@ -481,6 +483,7 @@ async function handleRequest(req, res) {
     if (url.pathname === "/api/guide/message" && req.method === "POST") {
       await workspaceFor(user); const input = await body(req);
       // The model follows the owner's AI mode; with no AI ready the Guide stays deterministic.
+      guideProfileZones.set(user.id, (await tenants.get(user)).profile.timezone || undefined);
       return json(res, await guide.message(user.id, { text: input.text, route: input.route }, { generate: await generatorFor(user, "guide") }));
     }
     // Free offline voice: one-time model download the browser then runs locally.

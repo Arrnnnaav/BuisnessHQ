@@ -20,7 +20,16 @@ const stages = { leads: ["new", "qualified", "proposal", "won", "lost"], appoint
 const initial = () => ({ name: "", company: "", email: "", phone: "", notes: "", title: "", detail: "", contactId: "", leadId: "", dueAt: "", startAt: "", endAt: "", startChoice: "", endChoice: "", source: "unknown", sourceDetail: "", currency: "", terms: "", validUntil: "", lines: [{ description: "", quantity: 1, unitPrice: "" }] });
 // "Tue, 15 Dec, 3:00 – 4:00 pm": month in words (no 12/05 ambiguity), no seconds, and
 // formatRange drops the repeated date when the appointment ends the same day.
-const appointmentWhen = (startAt, endAt, timeZone) => { const format = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: timeZone || undefined }); return endAt ? format.formatRange(new Date(startAt), new Date(endAt)) : format.format(new Date(startAt)); };
+const dayKey = (date, timeZone) => new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || undefined }).format(date);
+const appointmentWhen = (startAt, endAt, timeZone) => {
+  const start = new Date(startAt); const today = new Date(); const tomorrow = new Date(today.getTime() + 86400000);
+  // "Today, 3:00 – 4:00 pm" / "Tomorrow, …" for the days that matter most, in the business time zone.
+  const near = dayKey(start, timeZone) === dayKey(today, timeZone) ? "Today" : dayKey(start, timeZone) === dayKey(tomorrow, timeZone) ? "Tomorrow" : "";
+  const format = new Intl.DateTimeFormat(undefined, near ? { hour: "numeric", minute: "2-digit", timeZone: timeZone || undefined } : { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: timeZone || undefined });
+  const sameDay = endAt && dayKey(new Date(endAt), timeZone) === dayKey(start, timeZone);
+  const text = endAt ? (near && !sameDay ? `${format.format(start)} – ${new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: timeZone || undefined }).format(new Date(endAt))}` : format.formatRange(start, new Date(endAt))) : format.format(start);
+  return near ? `${near}, ${text}` : text;
+};
 // Reasonable bounds for typed dates: a stray extra digit (year 12026) is refused on save.
 const dateRange = (type) => type === "date" ? { min: "2000-01-01", max: "2099-12-31" } : type === "datetime-local" ? { min: "2000-01-01T00:00", max: "2099-12-31T23:59" } : {};
 const leadSources = { unknown: "Unknown", website: "Website", referral: "Referral", ads: "Ads", walk_in: "Walk-in", phone: "Phone", partner: "Partner", instagram: "Instagram", whatsapp: "WhatsApp", facebook: "Facebook", other: "Other" };
