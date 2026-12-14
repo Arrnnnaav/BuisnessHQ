@@ -130,6 +130,13 @@ try:
         prospect = page.locator("article", has=page.get_by_role("heading", name="Research prospect: Portable Prospect"))
         prospect.wait_for()
         prospect.get_by_role("link", name="Create a quote for this lead").click()
+        # Like an owner, start typing once the form shows the lead's customer.
+        customer = page.get_by_label("Customer", exact=True)
+        deadline = time.time() + 30
+        while not customer.input_value():
+            if time.time() > deadline:
+                raise TimeoutError("The quote form never selected the lead's customer")
+            page.wait_for_timeout(100)
         page.get_by_label("Title", exact=True).fill("Portable Quote")
         page.get_by_label("Currency code (for example, USD)").fill("INR")
         page.get_by_label("Description 1").fill("Business support package")
