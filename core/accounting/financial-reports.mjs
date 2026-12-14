@@ -56,6 +56,15 @@ function monthEnds(from, to) {
 export const OPENING_BALANCES_REFERENCE = "opening-balances";
 const isOpening = (entry) => entry.sourceReference === OPENING_BALANCES_REFERENCE;
 
+// Trading businesses read gross profit first: sales less the cost of what was sold
+// (cost of goods sold, cost of sales, purchases). Null when no such account has activity.
+const COST_OF_SALES = /\b(cost of (goods|sales|revenue)|cogs|purchases?)\b/i;
+function grossProfit(revenue, expenses, totalRevenueMinor) {
+  const costRows = expenses.filter((row) => COST_OF_SALES.test(row.name)); if (!costRows.length) return { costOfSalesMinor: null, grossProfitMinor: null };
+  const costOfSalesMinor = costRows.reduce((sum, row) => add(sum, row.amountMinor), 0);
+  return { costOfSalesMinor, grossProfitMinor: add(totalRevenueMinor, -costOfSalesMinor) };
+}
+
 function cashFlow(ledger, accounts, from, to, cashAccountIds) {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const ids = cashAccountIds?.length ? cashAccountIds : accounts.filter((account) => account.type === "asset" && DEFAULT_CASH.test(account.name)).map((account) => account.id);
@@ -107,7 +116,7 @@ export function buildFinancialReports(input, { from, to, cashAccountIds } = {}) 
   const currentEarningsMinor = add(cumulativeRevenueMinor, -cumulativeExpenseMinor);
   const byType = (type, entry) => entry.lines.reduce((sum, line) => { const account = accounts.find((item) => item.id === line.accountId); return account?.type === type ? add(sum, natural(type, line.side === "debit" ? line.amountMinor : 0, line.side === "credit" ? line.amountMinor : 0)) : sum; }, 0);
   const monthly = monthEnds(from, to).map(({ month, start, end }) => { const inMonth = periodEntries.filter((entry) => entry.accountingDate >= start && entry.accountingDate <= end); const revenueMinor = inMonth.reduce((sum, entry) => add(sum, byType("revenue", entry)), 0); const expenseMinor = inMonth.reduce((sum, entry) => add(sum, byType("expense", entry)), 0); return { month, revenueMinor, expenseMinor, netMinor: add(revenueMinor, -expenseMinor) }; }); const totalEquityMinor = add(accountEquityMinor, currentEarningsMinor); const totalLiabilitiesAndEquityMinor = add(totalLiabilitiesMinor, totalEquityMinor); const differenceMinor = add(totalAssetsMinor, -totalLiabilitiesAndEquityMinor);
-  return clone({ currency: ledger.functionalCurrency, from, to, cashFlow: cashFlow(ledger, accounts, from, to, cashAccountIds), generalLedger: { from, to, accounts: generalAccounts }, profitAndLoss: { from, to, revenue, expenses, totalRevenueMinor, totalExpenseMinor, netProfitMinor, monthly }, balanceSheet: { asOf: to, assets, liabilities, equity, currentEarningsMinor, totalAssetsMinor, totalLiabilitiesMinor, accountEquityMinor, totalEquityMinor, totalLiabilitiesAndEquityMinor, differenceMinor, isBalanced: differenceMinor === 0 } });
+  return clone({ currency: ledger.functionalCurrency, from, to, cashFlow: cashFlow(ledger, accounts, from, to, cashAccountIds), generalLedger: { from, to, accounts: generalAccounts }, profitAndLoss: { from, to, revenue, expenses, totalRevenueMinor, totalExpenseMinor, netProfitMinor, ...grossProfit(revenue, expenses, totalRevenueMinor), monthly }, balanceSheet: { asOf: to, assets, liabilities, equity, currentEarningsMinor, totalAssetsMinor, totalLiabilitiesMinor, accountEquityMinor, totalEquityMinor, totalLiabilitiesAndEquityMinor, differenceMinor, isBalanced: differenceMinor === 0 } });
 }
 
 // Amounts leave as plain decimal numbers in currency units (-326550.00), never quoted or
@@ -127,7 +136,7 @@ export function financialReportCsv(report, type) {
   if (type === "profit-and-loss") {
     rows.push(csvRow("Report", "Profit and loss"), csvRow("From", report.from), csvRow("To", report.to), csvRow("Currency", report.currency), "", csvRow("Code", "Account", "Amount"));
     for (const row of report.profitAndLoss.revenue) rows.push(csvRow(row.code, row.name, m(row.amountMinor))); rows.push(csvRow("", "Total revenue", m(report.profitAndLoss.totalRevenueMinor)));
-    for (const row of report.profitAndLoss.expenses) rows.push(csvRow(row.code, row.name, m(row.amountMinor))); rows.push(csvRow("", "Total expenses", m(report.profitAndLoss.totalExpenseMinor)), csvRow("", "Net profit or loss", m(report.profitAndLoss.netProfitMinor)));
+    for (const row of report.profitAndLoss.expenses) rows.push(csvRow(row.code, row.name, m(row.amountMinor))); rows.push(...(report.profitAndLoss.grossProfitMinor == null ? [] : [csvRow("", "Cost of sales", m(report.profitAndLoss.costOfSalesMinor)), csvRow("", "Gross profit", m(report.profitAndLoss.grossProfitMinor))]), csvRow("", "Total expenses", m(report.profitAndLoss.totalExpenseMinor)), csvRow("", "Net profit or loss", m(report.profitAndLoss.netProfitMinor)));
   } else if (type === "balance-sheet") {
     rows.push(csvRow("Report", "Balance sheet"), csvRow("As of", report.to), csvRow("Currency", report.currency), "", csvRow("Section", "Code", "Account", "Amount"));
     for (const [section, values] of [["Asset", report.balanceSheet.assets], ["Liability", report.balanceSheet.liabilities], ["Equity", report.balanceSheet.equity]]) for (const row of values) rows.push(csvRow(section, row.code, row.name, m(row.amountMinor)));

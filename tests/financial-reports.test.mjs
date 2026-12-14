@@ -111,3 +111,12 @@ test("cash flow counts opening-balance journals as opening cash, not financing",
   assert.equal(flow.financing.totalMinor, before.financing.totalMinor, "opening balances are not financing");
   assert.equal(flow.closingCashMinor, before.closingCashMinor + 70000); assert.equal(flow.isReconciled, true);
 });
+
+test("profit and loss shows gross profit when cost of sales or purchases accounts have activity", () => {
+  const withPurchases = { ...ledger, accounts: [...ledger.accounts, { id: "purchases", code: "5100", name: "Purchases", type: "expense", isActive: true }], entries: [...ledger.entries,
+    entry("buy-stock", 30, "2026-02-10", "Stock bought", [{ accountId: "purchases", side: "debit", amountMinor: 12000 }, { accountId: "cash", side: "credit", amountMinor: 12000 }])] };
+  const pnl = buildFinancialReports(withPurchases, { from: "2026-01-01", to: "2026-03-31" }).profitAndLoss;
+  assert.equal(pnl.costOfSalesMinor, 12000); assert.equal(pnl.grossProfitMinor, pnl.totalRevenueMinor - 12000);
+  assert.match(financialReportCsv(buildFinancialReports(withPurchases, { from: "2026-01-01", to: "2026-03-31" }), "profit-and-loss"), /Gross profit,/);
+  assert.equal(buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" }).profitAndLoss.grossProfitMinor, null, "no cost-of-sales accounts, no gross profit line");
+});
