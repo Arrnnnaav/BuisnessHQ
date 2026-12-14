@@ -183,3 +183,17 @@ assert.ok(audit.list({ action: "guide.action" }).length > 0);
 
 await rm(dir, { recursive: true, force: true });
 console.log(`guide self-test passed (${guide.recommender.index.size} apps indexed)`);
+
+// Data questions are answered from the owner's CRM records without an AI model.
+{
+  const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const records = { contacts: [{ id: "c1", name: "Sana" }, { id: "c2", name: "Priya" }], leads: [{ id: "l1", contactId: "c1", title: "Facial", status: "new", followUpDate: day(-2) }, { id: "l2", contactId: "c2", title: "Bridal", status: "qualified", followUpDate: day(3) }, { id: "l3", contactId: "c2", title: "Won", status: "won", followUpDate: day(-5) }], appointments: [{ id: "a1", contactId: "c1", title: "Haircut", status: "planned", startAt: new Date(Date.now() + 3600000).toISOString() }] };
+  const dataGuide = new GuideService({ lifecycle, tasks, audit, pluginManager: plugins, records: (_tenant, kind) => records[kind], timeZoneFor: () => "UTC" });
+  const overdue = await dataGuide.message("tenant-data", { text: "Which leads are overdue?", route: "/home" });
+  assert.equal(overdue.kind, "answer"); assert.match(overdue.text, /1 follow-up is overdue: Sana\. 1 more due in the next 7 days\./);
+  const today = await dataGuide.message("tenant-data", { text: "What appointments do I have today?", route: "/home" });
+  assert.equal(today.kind, "answer"); assert.match(today.text, /1 appointment today: .*Sana/);
+  const noCrm = new GuideService({ lifecycle, tasks, audit, pluginManager: plugins, records: () => null });
+  assert.notEqual((await noCrm.message("tenant-data", { text: "Which leads are overdue?", route: "/home" })).kind, "answer", "without the CRM the assistant falls back to its usual help");
+  console.log("guide data answers self-test passed (overdue follow-ups and today's appointments from records)");
+}

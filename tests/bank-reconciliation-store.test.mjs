@@ -217,3 +217,27 @@ test("a reversed adjustment can be recorded again, and a reversal after the stat
     assert.equal(done.receipt.differenceMinor, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("matches one bank line to several book entries that add up to it, and frees them on unmatch", async () => {
+  const { root, bank, ids, post } = await fixture();
+  try {
+    // Books: an EMI recorded as principal and interest; the bank shows one 21,000.00 debit.
+    await post("loan-principal", "2026-11-05", ids["2000"], ids["1000"], 1500000);
+    await post("loan-interest", "2026-11-05", ids["5100"], ids["1000"], 600000);
+    const csv = "Date,Description,Amount\n2026-11-05,EMI LOAN,-21000.00";
+    const statement = await bank.importStatement(owner, { bankAccountId: ids["1000"], csv, dateFormat: "YMD", openingBalanceMinor: 3000000, closingBalanceMinor: 900000 });
+    const [line] = statement.lines;
+    assert.deepEqual(bank.candidates(owner, statement.id, line.id), [], "no single journal equals the line");
+    const options = bank.groupCandidates(owner, statement.id, line.id).map((entry) => [entry.description, entry.effectMinor]);
+    assert.deepEqual(options.filter(([name]) => name.startsWith("loan")).sort(), [["loan-interest", -600000], ["loan-principal", -1500000]]);
+    const ids2 = bank.groupCandidates(owner, statement.id, line.id).filter((entry) => entry.description.startsWith("loan")).map((entry) => entry.id);
+    await assert.rejects(bank.matchGroup(owner, statement.id, line.id, [ids2[0]]), /2 to 20/);
+    const supplierPayment = bank.groupCandidates(owner, statement.id, line.id).find((entry) => entry.description === "supplier-payment").id;
+    await assert.rejects(bank.matchGroup(owner, statement.id, line.id, [ids2[0], supplierPayment]), /do not add up/);
+    const matched = await bank.matchGroup(owner, statement.id, line.id, ids2);
+    assert.deepEqual(matched.match.entryIds, ids2);
+    assert.equal(bank.groupCandidates(owner, statement.id, line.id).some((entry) => ids2.includes(entry.id)), false, "grouped journals are used");
+    await bank.unmatch(owner, statement.id, line.id);
+    assert.equal(bank.groupCandidates(owner, statement.id, line.id).filter((entry) => ids2.includes(entry.id)).length, 2, "unmatch frees them");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -201,3 +201,26 @@ test("reconciles an interrupted settlement reversal", async () => {
     assert.equal(receivables.getInvoice(owner, invoice.id).outstandingMinor, 25000);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("adds GST to an invoice from a quote: CGST+SGST in state, IGST across states, reversed pro rata by credits", async () => {
+  const { root, ledger, receivables, ids } = await fixture();
+  try {
+    const tax = Object.fromEntries(await Promise.all([["cgst", "2100"], ["sgst", "2110"], ["igst", "2120"]].map(async ([key, code]) => [key, (await ledger.createAccount(owner, { code, name: `${key.toUpperCase()} payable`, type: "liability" })).id])));
+    const setup = { supplierStateCode: "27", supplierGstin: "27AAPFU0939F1ZV", cgstAccountId: tax.cgst, sgstAccountId: tax.sgst, igstAccountId: tax.igst };
+    await assert.rejects(() => receivables.issueFromQuote(owner, acceptedQuote(), issueInput({ gstRateBasisPoints: 1800 })), /Set up Create Bill/);
+    const local = await receivables.issueFromQuote(owner, acceptedQuote(), issueInput({ gstRateBasisPoints: 1800 }), setup);
+    assert.deepEqual([local.tax.taxableMinor, local.tax.cgstMinor, local.tax.sgstMinor, local.tax.igstMinor, local.totalMinor, local.outstandingMinor], [25000, 2250, 2250, 0, 29500, 29500]);
+    const lines = (entry) => entry.lines.map(({ accountId, side, amountMinor }) => ({ accountId, side, amountMinor }));
+    assert.deepEqual(lines(ledger.listEntries(owner).data.find((entry) => entry.id === local.ledgerJournalId)), [
+      { accountId: ids["1100"], side: "debit", amountMinor: 29500 }, { accountId: ids["4000"], side: "credit", amountMinor: 25000 },
+      { accountId: tax.cgst, side: "credit", amountMinor: 2250 }, { accountId: tax.sgst, side: "credit", amountMinor: 2250 },
+    ]);
+    const other = await receivables.issueFromQuote(owner, acceptedQuote("quote-2"), issueInput({ idempotencyKey: "quote-2:invoice", gstRateBasisPoints: 1800, placeOfSupplyStateCode: "29" }), setup);
+    assert.deepEqual([other.tax.cgstMinor, other.tax.igstMinor, other.totalMinor], [0, 4500, 29500]);
+    const credit = await receivables.issueCredit(owner, local.id, { accountingDate: "2026-11-28", amountMinor: 5900, reason: "Scope reduced", idempotencyKey: "gst-credit" });
+    assert.deepEqual(lines(ledger.listEntries(owner).data.find((entry) => entry.id === credit.ledgerJournalId)), [
+      { accountId: ids["4000"], side: "debit", amountMinor: 5000 }, { accountId: tax.cgst, side: "debit", amountMinor: 450 }, { accountId: tax.sgst, side: "debit", amountMinor: 450 },
+      { accountId: ids["1100"], side: "credit", amountMinor: 5900 },
+    ]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

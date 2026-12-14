@@ -28,7 +28,7 @@ test("financial report API authenticates, isolates owners, exports CSV and never
     assert.equal((await call("/api/accounting/reports?from=2026-01-01&to=2026-12-31", { token: otherToken })).status, 409);
     assert.equal((await call("/api/accounting/reports?from=bad&to=2026-12-31", { token })).status, 400);
     const exported = await call("/api/accounting/reports/export?type=profit-and-loss&from=2026-01-01&to=2026-12-31", { token, text: true });
-    assert.equal(exported.status, 200); assert.match(exported.contentType, /^text\/csv/); assert.match(exported.disposition, /^attachment;/); assert.match(exported.data, /Net profit or loss,25000/);
+    assert.equal(exported.status, 200); assert.match(exported.contentType, /^text\/csv/); assert.match(exported.disposition, /^attachment;/); assert.match(exported.data, /Net profit or loss,250\.00/);
     assert.equal((await call("/api/accounting/reports/export?type=unknown&from=2026-01-01&to=2026-12-31", { token })).status, 400);
     const after = await call("/api/accounting/entries?limit=100", { token }); assert.equal(after.data.data.length, before.data.data.length);
     completed = true;

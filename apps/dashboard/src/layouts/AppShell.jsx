@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "../components/Sidebar.jsx";
 import { GuideLauncher, GuidePanel } from "../core/guide/GuidePanel.jsx";
@@ -25,6 +25,9 @@ export function AppShell({ navigation, badges, company }) {
   const { pathname } = useLocation();
   const [guideOpen, setGuideOpen] = useState(false);
   const [eyebrow, title, blurb] = HEADINGS[pathname] ?? ["Growth App", "", ""];
+  // Name each page in the window/tab title (screen readers announce it; WCAG 2.4.2).
+  const pageName = [...(navigation?.core ?? []), ...(navigation?.plugins ?? []), ...(navigation?.platform ?? [])].filter((item) => item.route && (pathname === item.route || (item.route !== "/" && pathname.startsWith(`${item.route}/`)))).sort((left, right) => right.route.length - left.route.length)[0]?.title || title;
+  useEffect(() => { document.title = pageName ? `${pageName} · BusinessOS` : "BusinessOS"; }, [pageName]);
 
   return (
     <div className="shell">

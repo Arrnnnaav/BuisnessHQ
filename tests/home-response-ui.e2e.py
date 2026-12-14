@@ -32,9 +32,9 @@ with tempfile.TemporaryDirectory(prefix="bos-home-response-") as root:
             start = page.get_by_role("region", name="Start with your business")
             start.get_by_text("without connecting an AI provider", exact=False).wait_for()
             assert start.get_by_role("link", name="Add your business details").get_attribute("href") == "/business-profile"
-            assert start.get_by_role("link", name="Add CRM from the marketplace").get_attribute("href") == "/marketplace"
+            assert start.get_by_role("link", name="Add customer tracking (CRM)").get_attribute("href") == "/marketplace"
             assert start.get_by_role("link", name="Add a task").get_attribute("href") == "/tasks"
-            for name, path in [("Add your business details", "/business-profile"), ("Add CRM from the marketplace", "/marketplace"), ("Add a task", "/tasks")]:
+            for name, path in [("Add your business details", "/business-profile"), ("Add customer tracking (CRM)", "/marketplace"), ("Add a task", "/tasks")]:
                 start.get_by_role("link", name=name).click()
                 page.wait_for_url(f"{origin}{path}")
                 page.go_back()
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix="bos-home-response-") as root:
             page.unroute("**/api/state")
             page.get_by_role("button", name="Try again").click()
             page.get_by_role("region", name="Start with your business").wait_for()
-            page.get_by_role("region", name="Start with your business").get_by_role("link", name="Add CRM from the marketplace").click()
+            page.get_by_role("region", name="Start with your business").get_by_role("link", name="Add customer tracking (CRM)").click()
             crm = page.locator("div.market-card", has=page.get_by_text("Customer Relationship Manager", exact=True))
             crm.get_by_text("cannot receive public booking requests", exact=False).wait_for()
             crm.get_by_role("button", name="Add to my business").click()

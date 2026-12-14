@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import re
 import time
 from urllib.request import urlopen
 
@@ -130,6 +131,13 @@ try:
         prospect = page.locator("article", has=page.get_by_role("heading", name="Research prospect: Portable Prospect"))
         prospect.wait_for()
         prospect.get_by_role("link", name="Create a quote for this lead").click()
+        # Like an owner, start typing once the form shows the lead's customer.
+        customer = page.locator("form label", has_text=re.compile(r"^Customer")).locator("select")
+        deadline = time.time() + 30
+        while not customer.input_value():
+            if time.time() > deadline:
+                raise TimeoutError("The quote form never selected the lead's customer")
+            page.wait_for_timeout(100)
         page.get_by_label("Title", exact=True).fill("Portable Quote")
         page.get_by_label("Currency code (for example, USD)").fill("INR")
         page.get_by_label("Description 1").fill("Business support package")
@@ -143,6 +151,8 @@ try:
             print("Quote diagnostic URL:", page.url, flush=True)
             print("Quote diagnostic alerts:", page.locator("[role=alert]").all_inner_texts(), flush=True)
             print("Quote diagnostic headings:", page.get_by_role("heading").all_inner_texts()[:20], flush=True)
+            print("Quote diagnostic form:", page.evaluate("""() => [...document.querySelectorAll('form')].map((form) => ({ valid: form.checkValidity(), invalid: [...form.elements].filter((el) => el.willValidate && !el.checkValidity()).map((el) => `${el.closest('label')?.innerText?.split('\\n')[0] ?? el.name}: ${el.validationMessage} [${el.value}]`) }))"""), flush=True)
+            print("Quote diagnostic text:", page.locator("main").inner_text()[:1500].replace("\n", " | "), flush=True)
             raise
         assert (profile / "data" / "auth.json").is_file(), "portable app must keep its workspace in the isolated user profile"
         stop(process, browser, page)

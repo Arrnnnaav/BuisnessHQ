@@ -1,6 +1,28 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { writeJsonAtomically } from "../storage/atomic-json.mjs";
+import { validateIndianStateCode } from "./india-bill-calculator.mjs";
+
+// GST on an invoice issued from a quote: the quote total (which excludes tax) is the taxable
+// value; one rate applies to the invoice. Same state as the seller → CGST + SGST halves;
+// another state → IGST. Rounded to the nearest minor unit, like Create Bill.
+// A credit on a GST invoice reverses tax in the same proportion as the invoice carried it.
+function creditLines(invoice, credit) {
+  const parts = invoice.tax ? TAX_PARTS.filter(([part]) => invoice.tax[part]).map(([part, account]) => ({ accountId: invoice.tax.accounts[account], amountMinor: Math.floor((credit.amountMinor * invoice.tax[part] + Math.floor(invoice.totalMinor / 2)) / invoice.totalMinor) })).filter((line) => line.amountMinor > 0) : [];
+  const revenueMinor = credit.amountMinor - parts.reduce((sum, line) => sum + line.amountMinor, 0);
+  return [{ accountId: credit.posting.revenueAccountId, side: "debit", amountMinor: revenueMinor }, ...parts.map((line) => ({ ...line, side: "debit" })), { accountId: credit.posting.receivableAccountId, side: "credit", amountMinor: credit.amountMinor }];
+}
+function invoiceTax(taxableMinor, input, setup) {
+  if (input.gstRateBasisPoints == null || input.gstRateBasisPoints === 0) return null;
+  if (!setup?.supplierStateCode || !setup.cgstAccountId || !setup.sgstAccountId || !setup.igstAccountId) fail("Set up Create Bill (your state and GST accounts) before adding GST to an invoice");
+  const rateBasisPoints = input.gstRateBasisPoints; if (!Number.isSafeInteger(rateBasisPoints) || rateBasisPoints < 0 || rateBasisPoints > 10000) fail("GST rate is invalid");
+  const placeOfSupplyStateCode = input.placeOfSupplyStateCode || setup.supplierStateCode; if (!validateIndianStateCode(placeOfSupplyStateCode)) fail("Customer state code is invalid");
+  const taxMinor = Math.floor((taxableMinor * rateBasisPoints + 5000) / 10000); if (!Number.isSafeInteger(taxMinor)) fail("Invoice tax is out of range");
+  const interstate = placeOfSupplyStateCode !== setup.supplierStateCode; const cgstMinor = interstate ? 0 : Math.floor(taxMinor / 2);
+  const hsnSac = String(input.hsnSac ?? "").trim(); if (hsnSac && !/^\d{4,8}$/.test(hsnSac)) fail("HSN/SAC code must be 4 to 8 digits");
+  return { rateBasisPoints, hsnSac, placeOfSupplyStateCode, supplierStateCode: setup.supplierStateCode, supplierGstin: setup.supplierGstin ?? "", taxableMinor, cgstMinor, sgstMinor: interstate ? 0 : taxMinor - cgstMinor, igstMinor: interstate ? taxMinor : 0, taxMinor, accounts: { cgstAccountId: setup.cgstAccountId, sgstAccountId: setup.sgstAccountId, igstAccountId: setup.igstAccountId } };
+}
+const TAX_PARTS = [["cgstMinor", "cgstAccountId"], ["sgstMinor", "sgstAccountId"], ["igstMinor", "igstAccountId"]];
 
 const SCHEMA_VERSION = 1;
 const clone = (value) => structuredClone(value);
@@ -136,20 +158,21 @@ export class ReceivablesStore {
 
   settings(ownerId) { assertOwner(ownerId); return clone(ownerState(this.owners, ownerId)?.settings ?? null); }
 
-  async issueFromQuote(ownerId, quoteInput, input) {
+  async issueFromQuote(ownerId, quoteInput, input, taxSetup = null) {
     assertOwner(ownerId);
     const owner = ownerState(this.owners, ownerId); if (!owner?.settings) fail("Configure receivables before issuing invoices");
     const quote = validateQuote(ownerId, quoteInput, owner.currency);
     if (!input || typeof input !== "object" || Array.isArray(input)) fail("Invoice details are required");
     const issueDate = date(input.issueDate, "Issue date"); const dueDate = date(input.dueDate, "Due date"); if (dueDate < issueDate) fail("Due date cannot be before issue date");
     const idempotencyKey = text(input.idempotencyKey, "Idempotency key");
-    this.ledger.assertPostingAllowed(ownerId, { accountingDate: issueDate, accountIds: [owner.settings.receivableAccountId, owner.settings.revenueAccountId] });
-    const requestDigest = digest({ sourceQuoteId: quote.id, approvedHash: quote.approvedHash, issueDate, dueDate, idempotencyKey });
+    const tax = invoiceTax(quote.totalMinor, input, taxSetup); const totalMinor = quote.totalMinor + (tax?.taxMinor ?? 0); if (!Number.isSafeInteger(totalMinor)) fail("Invoice total is out of range");
+    this.ledger.assertPostingAllowed(ownerId, { accountingDate: issueDate, accountIds: [owner.settings.receivableAccountId, owner.settings.revenueAccountId, ...(tax ? TAX_PARTS.filter(([part]) => tax[part]).map(([, account]) => tax.accounts[account]) : [])] });
+    const requestDigest = digest({ sourceQuoteId: quote.id, approvedHash: quote.approvedHash, issueDate, dueDate, idempotencyKey, ...(tax ? { gstRateBasisPoints: tax.rateBasisPoints, placeOfSupplyStateCode: tax.placeOfSupplyStateCode, hsnSac: tax.hsnSac } : {}) });
     const staged = await this.#commit((owners) => {
       const current = ownerState(owners, ownerId); const byQuote = current.invoices.find((invoice) => invoice.sourceQuoteId === quote.id); if (byQuote) return byQuote;
       const byKey = current.invoices.find((invoice) => invoice.idempotencyKey === idempotencyKey); if (byKey) { if (byKey.requestDigest !== requestDigest) fail("Idempotency key already refers to another invoice", 409); return byKey; }
       const year = issueDate.slice(0, 4); const sequence = (current.counters[year] ?? 0) + 1; if (!Number.isSafeInteger(sequence) || sequence > 999999) fail("Invoice number sequence is exhausted"); current.counters[year] = sequence;
-      const now = this.clock(); const invoice = { id: randomUUID(), ownerId, number: `INV-${year}-${String(sequence).padStart(6, "0")}`, sourceQuoteId: quote.id, sourceQuoteHash: quote.approvedHash, idempotencyKey, requestDigest, issueDate, dueDate, currency: owner.currency, title: quote.title, lines: quote.lines, totalMinor: quote.totalMinor, outstandingMinor: quote.totalMinor, customerSnapshot: quote.contactSnapshot, sellerSnapshot: quote.sellerSnapshot, posting: { receivableAccountId: current.settings.receivableAccountId, revenueAccountId: current.settings.revenueAccountId }, status: "pending_post", ledgerJournalId: null, createdAt: now, updatedAt: now };
+      const now = this.clock(); const invoice = { id: randomUUID(), ownerId, number: `INV-${year}-${String(sequence).padStart(6, "0")}`, sourceQuoteId: quote.id, sourceQuoteHash: quote.approvedHash, idempotencyKey, requestDigest, issueDate, dueDate, currency: owner.currency, title: quote.title, lines: quote.lines, ...(tax ? { tax } : {}), totalMinor, outstandingMinor: totalMinor, customerSnapshot: quote.contactSnapshot, sellerSnapshot: quote.sellerSnapshot, posting: { receivableAccountId: current.settings.receivableAccountId, revenueAccountId: current.settings.revenueAccountId }, status: "pending_post", ledgerJournalId: null, createdAt: now, updatedAt: now };
       current.invoices.push(invoice); current.updatedAt = now; return invoice;
     });
     if (staged.status === "issued") return staged;
@@ -158,7 +181,7 @@ export class ReceivablesStore {
 
   async #postPending(ownerId, invoiceId) {
     const owner = ownerState(this.owners, ownerId); const invoice = owner?.invoices.find((item) => item.id === invoiceId); if (!invoice) fail("Invoice not found", 404); if (invoice.status === "issued") return clone(invoice);
-    const journal = await this.ledger.post(ownerId, { accountingDate: invoice.issueDate, description: `Invoice ${invoice.number}: ${invoice.title}`, sourceReference: `invoice:${invoice.id}`, idempotencyKey: `receivables:invoice:${invoice.id}`, lines: [{ accountId: invoice.posting.receivableAccountId, side: "debit", amountMinor: invoice.totalMinor }, { accountId: invoice.posting.revenueAccountId, side: "credit", amountMinor: invoice.totalMinor }] });
+    const journal = await this.ledger.post(ownerId, { accountingDate: invoice.issueDate, description: `Invoice ${invoice.number}: ${invoice.title}`, sourceReference: `invoice:${invoice.id}`, idempotencyKey: `receivables:invoice:${invoice.id}`, lines: [{ accountId: invoice.posting.receivableAccountId, side: "debit", amountMinor: invoice.totalMinor }, { accountId: invoice.posting.revenueAccountId, side: "credit", amountMinor: invoice.tax?.taxableMinor ?? invoice.totalMinor }, ...(invoice.tax ? TAX_PARTS.filter(([part]) => invoice.tax[part]).map(([part, account]) => ({ accountId: invoice.tax.accounts[account], side: "credit", amountMinor: invoice.tax[part] })) : [])] });
     return this.#commit((owners) => {
       const current = ownerState(owners, ownerId)?.invoices.find((item) => item.id === invoiceId); if (!current) fail("Invoice not found", 404);
       if (current.ledgerJournalId && current.ledgerJournalId !== journal.id) fail("Invoice ledger receipt changed", 409);
@@ -224,7 +247,7 @@ export class ReceivablesStore {
   async #postCredit(ownerId, creditId) {
     const owner = ownerState(this.owners, ownerId); const credit = owner?.credits.find((item) => item.id === creditId); const invoice = owner?.invoices.find((item) => item.id === credit?.invoiceId);
     if (!credit || !invoice) fail("Credit note not found", 404); if (credit.status === "posted") return clone(credit);
-    const journal = await this.ledger.post(ownerId, { accountingDate: credit.accountingDate, description: `Credit ${credit.number}: ${credit.reason}`, sourceReference: `credit:${credit.id}`, idempotencyKey: `receivables:credit:${credit.id}`, lines: [{ accountId: credit.posting.revenueAccountId, side: "debit", amountMinor: credit.amountMinor }, { accountId: credit.posting.receivableAccountId, side: "credit", amountMinor: credit.amountMinor }] });
+    const journal = await this.ledger.post(ownerId, { accountingDate: credit.accountingDate, description: `Credit ${credit.number}: ${credit.reason}`, sourceReference: `credit:${credit.id}`, idempotencyKey: `receivables:credit:${credit.id}`, lines: creditLines(invoice, credit) });
     return this.#commit((owners) => {
       const currentOwner = ownerState(owners, ownerId); const current = currentOwner?.credits.find((item) => item.id === creditId); const currentInvoice = currentOwner?.invoices.find((item) => item.id === current?.invoiceId);
       if (!current || !currentInvoice) fail("Credit note not found", 404); if (current.ledgerJournalId && current.ledgerJournalId !== journal.id) fail("Credit ledger receipt changed", 409);

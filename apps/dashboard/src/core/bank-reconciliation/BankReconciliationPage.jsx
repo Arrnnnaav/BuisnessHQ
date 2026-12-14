@@ -14,7 +14,8 @@ const signedMinor = (value, currency) => {
 };
 const emptyImport = { bankAccountId: "", name: "", opening: "", closing: "", dateFormat: "DMY", file: null };
 
-function LineAction({ line, suggestion, statementOpen, accounts, currency, busy, onMatch, onUnmatch, onCandidates, onAdjust }) {
+function LineAction({ line, suggestion, statementOpen, accounts, currency, busy, onMatch, onUnmatch, onCandidates, onGroupCandidates, onMatchGroup, onAdjust }) {
+  const [picked, setPicked] = useState([]);
   const [mode, setMode] = useState(null); const [candidates, setCandidates] = useState(null); const [counter, setCounter] = useState(""); const [note, setNote] = useState("");
   if (line.match?.status === "matched" && !line.match.reversed) {
     return <div className="bankrec-action"><span className="tag green">{line.match.kind === "adjustment" ? "Recorded in books" : "Matched"}</span>{statementOpen && line.match.kind === "journal" && <button type="button" className="link-btn" disabled={busy} onClick={() => onUnmatch(line)}>Unmatch</button>}</div>;
@@ -22,9 +23,19 @@ function LineAction({ line, suggestion, statementOpen, accounts, currency, busy,
   if (!statementOpen) return null;
   if (mode === "find") {
     return <div className="bankrec-action bankrec-pick">
-      {candidates === null ? <span className="muted">Looking in your books…</span> : candidates.length ? <ul>{candidates.slice(0, 5).map((entry) => <li key={entry.id}><span>{entry.accountingDate} · {entry.description}</span><button type="button" className="btn" disabled={busy} onClick={() => onMatch(line, entry.id)}>Match</button></li>)}</ul> : <span className="muted">No unmatched journal of {money(line.amountMinor, currency)} on this account. Record it in your books instead.</span>}
+      {candidates === null ? <span className="muted">Looking in your books…</span> : candidates.length ? <ul>{candidates.slice(0, 5).map((entry) => <li key={entry.id}><span>{entry.accountingDate} · {entry.description}</span><button type="button" className="btn" disabled={busy} onClick={() => onMatch(line, entry.id)}>Match</button></li>)}</ul> : <span className="muted">No single journal of {money(line.amountMinor, currency)} on this account. If you recorded it as several entries (a loan EMI split into principal and interest, or a batch of deposits), match them together. If it is not in your books yet, record it from here.</span>}
+      {candidates !== null && !candidates.length && <button type="button" className="btn" disabled={busy} onClick={async () => { setMode("group"); setPicked([]); setCandidates(null); setCandidates(await onGroupCandidates(line)); }}>Match several entries</button>}
       <button type="button" className="link-btn" onClick={() => setMode(null)}>Cancel</button>
     </div>;
+  }
+  if (mode === "group") {
+    const total = (candidates ?? []).filter((entry) => picked.includes(entry.id)).reduce((sum, entry) => sum + entry.effectMinor, 0);
+    const remaining = line.amountMinor - total;
+    return <form className="bankrec-action bankrec-pick" onSubmit={(event) => { event.preventDefault(); onMatchGroup(line, picked); }}>
+      {candidates === null ? <span className="muted">Looking in your books…</span> : candidates.length ? <fieldset><legend>Tick the entries that make up {money(line.amountMinor, currency)}</legend>{candidates.map((entry) => <label key={entry.id}><input type="checkbox" checked={picked.includes(entry.id)} onChange={() => setPicked((current) => current.includes(entry.id) ? current.filter((id) => id !== entry.id) : [...current, entry.id])} /> {entry.accountingDate} · {entry.description} · {money(entry.effectMinor, currency)}</label>)}</fieldset> : <span className="muted">No unmatched entries on this account within a month of this line.</span>}
+      <p role="status" className={remaining === 0 && picked.length >= 2 ? "muted" : ""}>{remaining === 0 && picked.length >= 2 ? "These add up to the bank line." : `Still to match: ${money(remaining, currency)}`}</p>
+      <div className="bankrec-buttons"><button className="btn btn-primary" disabled={busy || remaining !== 0 || picked.length < 2}>Match together</button><button type="button" className="link-btn" onClick={() => setMode(null)}>Cancel</button></div>
+    </form>;
   }
   if (mode === "adjust") {
     const into = line.amountMinor > 0;
@@ -116,6 +127,8 @@ export function BankReconciliationPage() {
             onMatch={(target, entryId) => run("match", () => api.matchBankLine(statement.id, target.id, entryId), "Matched.")}
             onUnmatch={(target) => run("unmatch", () => api.unmatchBankLine(statement.id, target.id), "Unmatched.")}
             onCandidates={(target) => api.bankLineCandidates(statement.id, target.id).catch((cause) => { setError(cause.message); return []; })}
+            onGroupCandidates={(target) => api.bankLineGroupCandidates(statement.id, target.id).catch((cause) => { setError(cause.message); return []; })}
+            onMatchGroup={(target, entryIds) => run("match", () => api.matchBankLineGroup(statement.id, target.id, entryIds), "Matched to several entries.")}
             onAdjust={(target, counterAccountId, description) => run("adjust", () => api.recordBankAdjustment(statement.id, target.id, { counterAccountId, description }), "Journal posted and matched.")} />
         </div>)}
       </div>

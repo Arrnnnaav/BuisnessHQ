@@ -113,13 +113,16 @@ export class PayablesStore {
     if (!payable || payable.type !== "liability") fail("Payable account must be an owner liability account");
     if (!expense || expense.type !== "expense") fail("Expense account must be an owner expense account");
     if (!settlement || settlement.type !== "asset") fail("Settlement account must be an owner asset account");
-    if (![payable, expense, settlement].every((account) => account.isActive)) fail("Payables account mappings must be active");
+    // Optional: GST paid to suppliers (input tax credit) is an asset the owner claims back.
+    const inputTax = input.inputTaxAccountId ? byId.get(input.inputTaxAccountId) : null;
+    if (input.inputTaxAccountId && (!inputTax || inputTax.type !== "asset")) fail("GST input credit account must be an owner asset account");
+    if (![payable, expense, settlement, ...(inputTax ? [inputTax] : [])].every((account) => account.isActive)) fail("Payables account mappings must be active");
     const currency = this.ledger.trialBalance(ownerId).functionalCurrency; if (!currency) fail("Initialize accounting before payables");
     return this.#commit((owners) => {
       let owner = ownerState(owners, ownerId); const now = this.clock();
       if (!owner) { owner = { ownerId, currency, settings: null, counters: {}, suppliers: [], bills: [], payments: [], createdAt: now, updatedAt: now }; owners.push(owner); }
       if (owner.currency !== currency) fail("Payables currency does not match the ledger");
-      owner.settings = { payableAccountId: payable.id, expenseAccountId: expense.id, settlementAccountId: settlement.id }; owner.updatedAt = now; return owner.settings;
+      owner.settings = { payableAccountId: payable.id, expenseAccountId: expense.id, settlementAccountId: settlement.id, inputTaxAccountId: inputTax?.id ?? null }; owner.updatedAt = now; return owner.settings;
     });
   }
 
@@ -141,17 +144,24 @@ export class PayablesStore {
     if (!input || typeof input !== "object" || Array.isArray(input)) fail("Bill details are required");
     const supplier = owner.suppliers.find((item) => item.id === input.supplierId && item.isActive); if (!supplier) fail("Choose an active owner supplier");
     const invoiceReference = requiredText(input.invoiceReference, "Supplier invoice reference"); const issueDate = validDate(input.issueDate, "Issue date"); const dueDate = validDate(input.dueDate, "Due date"); if (dueDate < issueDate) fail("Due date cannot be before issue date");
-    const { lines, totalMinor } = billLines(input.lines); const notes = optionalText(input.notes, "Bill notes", 2000); const idempotencyKey = requiredText(input.idempotencyKey, "Idempotency key");
+    const { lines, totalMinor } = billLines(input.lines);
+    // Each bill can go to its own expense account (rent, purchases, power) and say how much of
+    // its total is GST the business can claim back; that part is posted to GST input credit.
+    const expenseAccountId = input.expenseAccountId ?? owner.settings.expenseAccountId;
+    const expenseAccount = this.ledger.listAccounts(ownerId).find((account) => account.id === expenseAccountId); if (!expenseAccount || expenseAccount.type !== "expense") fail("Choose an active expense account for this bill");
+    const taxMinor = input.taxMinor ?? 0; if (!Number.isSafeInteger(taxMinor) || taxMinor < 0 || taxMinor >= totalMinor) fail("GST included must be zero or less than the bill total");
+    const inputTaxAccountId = taxMinor ? owner.settings.inputTaxAccountId : null; if (taxMinor && !inputTaxAccountId) fail("Choose a GST input credit account in bill settings before recording GST");
+    const notes = optionalText(input.notes, "Bill notes", 2000); const idempotencyKey = requiredText(input.idempotencyKey, "Idempotency key");
     const settlement = input.settlement == null ? null : { accountingDate: validDate(input.settlement.accountingDate, "Settlement date"), method: input.settlement.method, externalReference: optionalText(input.settlement.externalReference, "Settlement reference"), idempotencyKey: requiredText(input.settlement.idempotencyKey, "Settlement idempotency key") };
     if (settlement && settlement.accountingDate < issueDate) fail("Settlement date cannot be before bill issue date");
-    this.ledger.assertPostingAllowed(ownerId, { accountingDate: issueDate, accountIds: [owner.settings.expenseAccountId, owner.settings.payableAccountId] });
-    const requestDigest = digest({ supplierId: supplier.id, invoiceReference, issueDate, dueDate, notes, lines, settlement, idempotencyKey });
+    this.ledger.assertPostingAllowed(ownerId, { accountingDate: issueDate, accountIds: [expenseAccountId, owner.settings.payableAccountId, ...(inputTaxAccountId ? [inputTaxAccountId] : [])] });
+    const requestDigest = digest({ supplierId: supplier.id, invoiceReference, issueDate, dueDate, notes, lines, settlement, idempotencyKey, ...(input.expenseAccountId || taxMinor ? { expenseAccountId, taxMinor } : {}) });
     const staged = await this.#commit((owners) => {
       const current = ownerState(owners, ownerId); const byKey = current.bills.find((bill) => bill.idempotencyKey === idempotencyKey);
       if (byKey) { if (byKey.requestDigest !== requestDigest) fail("Idempotency key already refers to another bill", 409); return byKey; }
       if (current.bills.some((bill) => bill.supplierId === supplier.id && bill.invoiceReference.toLowerCase() === invoiceReference.toLowerCase())) fail("Supplier invoice reference already exists", 409);
       const year = issueDate.slice(0, 4); const sequence = (current.counters[year] ?? 0) + 1; if (sequence > 999999) fail("Bill number sequence is exhausted"); current.counters[year] = sequence;
-      const now = this.clock(); const bill = { id: randomUUID(), ownerId, number: `BILL-${year}-${String(sequence).padStart(6, "0")}`, supplierId: supplier.id, supplierSnapshot: { name: supplier.name, gstin: supplier.gstin, email: supplier.email, phone: supplier.phone, address: supplier.address }, invoiceReference, issueDate, dueDate, notes, lines, totalMinor, outstandingMinor: totalMinor, currency: current.currency, idempotencyKey, requestDigest, posting: { payableAccountId: current.settings.payableAccountId, expenseAccountId: current.settings.expenseAccountId }, requestedSettlement: settlement, status: "pending_post", ledgerJournalId: null, reversal: null, createdAt: now, updatedAt: now };
+      const now = this.clock(); const bill = { id: randomUUID(), ownerId, number: `BILL-${year}-${String(sequence).padStart(6, "0")}`, supplierId: supplier.id, supplierSnapshot: { name: supplier.name, gstin: supplier.gstin, email: supplier.email, phone: supplier.phone, address: supplier.address }, invoiceReference, issueDate, dueDate, notes, lines, totalMinor, outstandingMinor: totalMinor, currency: current.currency, idempotencyKey, requestDigest, taxMinor, posting: { payableAccountId: current.settings.payableAccountId, expenseAccountId, inputTaxAccountId }, requestedSettlement: settlement, status: "pending_post", ledgerJournalId: null, reversal: null, createdAt: now, updatedAt: now };
       current.bills.push(bill); current.updatedAt = now; return bill;
     });
     let bill = staged.status === "pending_post" ? await this.#postBill(ownerId, staged.id) : staged;
@@ -161,7 +171,7 @@ export class PayablesStore {
 
   async #postBill(ownerId, billId) {
     const owner = ownerState(this.owners, ownerId); const bill = owner?.bills.find((item) => item.id === billId); if (!bill) fail("Bill not found", 404); if (bill.ledgerJournalId) return clone(bill);
-    const journal = await this.ledger.post(ownerId, { accountingDate: bill.issueDate, description: `Supplier bill ${bill.number}: ${bill.supplierSnapshot.name}`, sourceReference: `payables:bill:${bill.id}`, idempotencyKey: `payables:bill:${bill.id}`, lines: [{ accountId: bill.posting.expenseAccountId, side: "debit", amountMinor: bill.totalMinor }, { accountId: bill.posting.payableAccountId, side: "credit", amountMinor: bill.totalMinor }] });
+    const journal = await this.ledger.post(ownerId, { accountingDate: bill.issueDate, description: `Supplier bill ${bill.number}: ${bill.supplierSnapshot.name}`, sourceReference: `payables:bill:${bill.id}`, idempotencyKey: `payables:bill:${bill.id}`, lines: [{ accountId: bill.posting.expenseAccountId, side: "debit", amountMinor: bill.totalMinor - (bill.taxMinor ?? 0) }, ...(bill.taxMinor ? [{ accountId: bill.posting.inputTaxAccountId, side: "debit", amountMinor: bill.taxMinor }] : []), { accountId: bill.posting.payableAccountId, side: "credit", amountMinor: bill.totalMinor }] });
     return this.#commit((owners) => { const currentOwner = ownerState(owners, ownerId); const current = currentOwner?.bills.find((item) => item.id === billId); if (!current) fail("Bill not found", 404); if (current.ledgerJournalId && current.ledgerJournalId !== journal.id) fail("Bill ledger receipt changed", 409); current.ledgerJournalId = journal.id; current.updatedAt = this.clock(); refreshBill(currentOwner, current); return current; });
   }
 
