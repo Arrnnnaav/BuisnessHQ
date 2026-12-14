@@ -841,3 +841,4 @@ html { scroll-padding-bottom: 96px; }
 .billing-preview small { flex-basis: 100%; }
 .plain-intro summary { cursor: pointer; font-weight: 600; }
 .plain-intro ul { margin: 8px 0 0; padding-left: 20px; }
+.btn.is-current { background: #d9e8ec; color: #064c61; border-color: var(--blue); font-weight: 600; }

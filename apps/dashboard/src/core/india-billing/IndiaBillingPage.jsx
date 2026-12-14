@@ -65,11 +65,12 @@ export function IndiaBillingPage() {
   const load = useCallback(async () => {
     setError("");
     try {
-      const [settings, templates, sales, accounts] = await Promise.all([
+      const [settings, templates, sales, accounts, profile] = await Promise.all([
         api.indiaBillingSettings(),
         api.indiaBillTemplates(),
         api.indiaSales(),
         api.accountingAccounts({ includeInactive: false }),
+        api.profile().catch(() => null),
       ]);
       setData({ settings, templates, sales: sales.data, accounts });
       if (!settings) {
@@ -77,7 +78,10 @@ export function IndiaBillingPage() {
         // accounts include CGST/SGST/IGST/cess payable). The owner can still change them.
         const pick = (type, pattern) => accounts.find((item) => item.type === type && pattern.test(item.name))?.id;
         const guesses = { settlementAccountId: pick("asset", /\bcash\b/i), receivableAccountId: pick("asset", /receivable/i), revenueAccountId: pick("revenue", /sales|revenue/i), cgstAccountId: pick("liability", /\bcgst\b/i), sgstAccountId: pick("liability", /\bsgst\b/i), igstAccountId: pick("liability", /\bigst\b/i), cessAccountId: pick("liability", /\bcess\b/i) };
-        setConfig((current) => ({ ...current, accounts: Object.fromEntries(Object.entries(guesses).filter(([, id]) => id)) }));
+        // Seller details start from Business Profile (one place for name, address and GSTIN).
+        const gstin = String(profile?.gstin ?? "").trim().toUpperCase();
+        const address = [profile?.address, profile?.city, profile?.state, profile?.postalCode].filter(Boolean).join(", ");
+        setConfig((current) => ({ ...current, supplier: { ...current.supplier, legalName: current.supplier.legalName || profile?.legalName || profile?.businessName || "", address: current.supplier.address || address, gstin: current.supplier.gstin || gstin, stateCode: current.supplier.stateCode || (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : ""), phone: current.supplier.phone || profile?.phone || "", email: current.supplier.email || profile?.email || "" }, accounts: Object.fromEntries(Object.entries(guesses).filter(([, id]) => id)) }));
       }
       if (settings) {
         setConfig(settings);
