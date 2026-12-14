@@ -603,7 +603,8 @@ async function handleRequest(req, res) {
     if (invoiceIssueRoute && req.method === "POST") {
       const quoteId = decodeURIComponent(invoiceIssueRoute[1]); const quote = customerWork.list(user.id, "quotes").find((item) => item.id === quoteId);
       if (!quote) return json(res, { error: "Accepted quote not found" }, 404);
-      const result = await receivables.issueFromQuote(user.id, quote, await body(req));
+      const billing = indiaBilling.settings(user.id); const taxSetup = billing ? { supplierStateCode: billing.supplier.stateCode, supplierGstin: billing.supplier.gstin, cgstAccountId: billing.accounts.cgstAccountId, sgstAccountId: billing.accounts.sgstAccountId, igstAccountId: billing.accounts.igstAccountId } : null;
+      const result = await receivables.issueFromQuote(user.id, quote, await body(req), taxSetup);
       return json(res, auditSavedAction(audit, { action: "receivables.invoice-issued", ownerId: user.id, invoiceId: result.id, quoteId, journalId: result.ledgerJournalId }, result), 201);
     }
     const settlementReversalRoute = url.pathname.match(/^\/api\/receivables\/invoices\/([^/]+)\/(payments|credits)\/([^/]+)\/reverse$/);
