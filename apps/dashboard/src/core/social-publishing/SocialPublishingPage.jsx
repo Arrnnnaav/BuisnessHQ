@@ -215,11 +215,20 @@ export function SocialPublishingPage() {
           <p className="eyebrow">Growth publishing</p>
           <h1>Social content calendar</h1>
           <p className="page-blurb">
-            Create evidence-backed network drafts, approve the exact immutable
-            revision, and schedule it in your business timezone.
+            Plan posts for Instagram, Facebook and LinkedIn, approve each one,
+            and schedule it for the right time in your time zone.
           </p>
         </div>
       </header>
+      <details className="card plain-intro">
+        <summary>What you need before posts go out</summary>
+        <ul>
+          <li>You can write, approve and schedule drafts right away; nothing is posted until an account is connected.</li>
+          <li>Instagram and Facebook: a Meta app (app ID and secret) linked to your business page. Instagram posts also need an approved image.</li>
+          <li>LinkedIn: your company page ID and an access token.</li>
+          <li>Posting from this computer needs it to be on at the scheduled time.</li>
+        </ul>
+      </details>
       {error ? (
         <p className="auth-error" role="alert">
           {error}

@@ -839,3 +839,5 @@ html { scroll-padding-bottom: 96px; }
 .market-card-title { margin: 0; font-size: 15px; }
 .billing-preview { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f6fafb; }
 .billing-preview small { flex-basis: 100%; }
+.plain-intro summary { cursor: pointer; font-weight: 600; }
+.plain-intro ul { margin: 8px 0 0; padding-left: 20px; }
