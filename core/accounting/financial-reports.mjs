@@ -51,6 +51,11 @@ function monthEnds(from, to) {
   return out.slice(-MAX_MONTHS);
 }
 
+// Journals posted as opening balances (taking over books mid-year) set the starting position;
+// they are not cash raised or spent in the period, so cash flow counts them as opening cash.
+export const OPENING_BALANCES_REFERENCE = "opening-balances";
+const isOpening = (entry) => entry.sourceReference === OPENING_BALANCES_REFERENCE;
+
 function cashFlow(ledger, accounts, from, to, cashAccountIds) {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const ids = cashAccountIds?.length ? cashAccountIds : accounts.filter((account) => account.type === "asset" && DEFAULT_CASH.test(account.name)).map((account) => account.id);
@@ -59,7 +64,7 @@ function cashFlow(ledger, accounts, from, to, cashAccountIds) {
   const balance = (predicate) => ledger.entries.filter(predicate).reduce((sum, entry) => entry.lines.reduce((inner, line) => cash.has(line.accountId) ? add(inner, signed(line)) : inner, sum), 0);
   const rows = new Map();
   for (const entry of ledger.entries) {
-    if (entry.accountingDate < from || entry.accountingDate > to || !entry.lines.some((line) => cash.has(line.accountId))) continue;
+    if (entry.accountingDate < from || entry.accountingDate > to || isOpening(entry) || !entry.lines.some((line) => cash.has(line.accountId))) continue;
     for (const line of entry.lines) {
       if (cash.has(line.accountId)) continue;
       const account = byId.get(line.accountId); if (!account) fail("Ledger snapshot refers to an unknown account");
@@ -70,7 +75,7 @@ function cashFlow(ledger, accounts, from, to, cashAccountIds) {
     const items = [...rows.values()].filter((row) => row.section === section && row.amountMinor !== 0).sort((left, right) => left.code.localeCompare(right.code)).map(({ section: _section, ...row }) => row);
     return [section, { items, totalMinor: items.reduce((sum, row) => add(sum, row.amountMinor), 0) }];
   }));
-  const openingCashMinor = balance((entry) => entry.accountingDate < from); const closingCashMinor = balance((entry) => entry.accountingDate <= to);
+  const openingCashMinor = balance((entry) => entry.accountingDate < from || (isOpening(entry) && entry.accountingDate <= to)); const closingCashMinor = balance((entry) => entry.accountingDate <= to);
   const netChangeMinor = add(add(sections.operating.totalMinor, sections.investing.totalMinor), sections.financing.totalMinor);
   const differenceMinor = add(closingCashMinor, -add(openingCashMinor, netChangeMinor));
   // Month-by-month closing cash for the trend chart (partial first/last months included).

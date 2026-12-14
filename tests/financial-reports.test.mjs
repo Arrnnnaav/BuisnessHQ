@@ -100,3 +100,14 @@ test("splits profit and cash into calendar months for trend charts", () => {
   assert.equal(report.cashFlow.months.at(-1).closingCashMinor, report.cashFlow.closingCashMinor);
   assert.equal(buildFinancialReports(ledger, { from: "2020-01-01", to: "2026-03-31" }).profitAndLoss.monthly.length, 36);
 });
+
+test("cash flow counts opening-balance journals as opening cash, not financing", () => {
+  const openingLedger = { ...ledger, entries: [...ledger.entries,
+    entry("takeover", 20, "2026-02-01", "Opening balances as at 1 Feb", [{ accountId: "cash", side: "debit", amountMinor: 70000 }, { accountId: "equity", side: "credit", amountMinor: 70000 }], { sourceReference: "opening-balances" }),
+  ] };
+  const before = buildFinancialReports(ledger, { from: "2026-01-01", to: "2026-03-31" }).cashFlow;
+  const flow = buildFinancialReports(openingLedger, { from: "2026-01-01", to: "2026-03-31" }).cashFlow;
+  assert.equal(flow.openingCashMinor, before.openingCashMinor + 70000);
+  assert.equal(flow.financing.totalMinor, before.financing.totalMinor, "opening balances are not financing");
+  assert.equal(flow.closingCashMinor, before.closingCashMinor + 70000); assert.equal(flow.isReconciled, true);
+});

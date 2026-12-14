@@ -51,6 +51,7 @@ function validProfileUpdate(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   return Object.entries(input).every(([key, value]) => {
     if (profileTextFields.has(key)) return typeof value === "string" && value.length <= (quoteSellerFields.has(key) ? 500 : 10000) && (key !== "aiMode" || ["balanced", "private", "quality", "economical"].includes(value));
+    if (key === "financialYearStartMonth") return Number.isInteger(value) && value >= 1 && value <= 12;
     if (key === "serviceAreas" || key === "goals") return boundedStrings(value);
     if (key === "hours") return value !== null && typeof value === "object" && !Array.isArray(value);
     if (key === "brandVoice") return value !== null && typeof value === "object" && !Array.isArray(value) && Object.entries(value).every(([part, entry]) => part === "tone" ? typeof entry === "string" && entry.length <= 1000 : ["do", "avoid"].includes(part) && boundedStrings(entry));

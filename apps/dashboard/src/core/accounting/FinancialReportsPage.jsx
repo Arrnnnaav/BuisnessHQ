@@ -4,8 +4,14 @@ import { api } from "../../services/api.js";
 import { formatAccountingMoney as money } from "./accounting-money.js";
 import { CashTrendChart, IncomeExpenseChart } from "../../components/charts/MoneyCharts.jsx";
 
-const year = new Date().getFullYear();
-const initialPeriod = { from: `${year}-01-01`, to: `${year}-12-31`, cash: [] };
+// The financial year that contains today, starting in the owner's chosen month (April for
+// most Indian businesses). Uses this computer's calendar date.
+const pad = (value) => String(value).padStart(2, "0");
+const financialYear = (startMonth = 1) => {
+  const today = new Date(); const startYear = today.getMonth() + 1 >= startMonth ? today.getFullYear() : today.getFullYear() - 1;
+  const end = new Date(startYear + 1, startMonth - 1, 0);
+  return { from: `${startYear}-${pad(startMonth)}-01`, to: `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`, cash: [] };
+};
 const reportTypes = { pnl: "profit-and-loss", balance: "balance-sheet", cash: "cash-flow", ledger: "general-ledger" };
 const flowSections = [["operating", "Operating activities"], ["investing", "Investing activities"], ["financing", "Financing activities"]];
 
@@ -13,10 +19,11 @@ function Amount({ value, currency }) { return <span className={value < 0 ? "repo
 function Rows({ rows, currency }) { return rows.length ? rows.map((row) => <tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td><Amount value={row.amountMinor} currency={currency} /></td></tr>) : <tr><td colSpan="3" className="muted">No activity in this section.</td></tr>; }
 
 export function FinancialReportsPage() {
-  const [period, setPeriod] = useState(initialPeriod); const [applied, setApplied] = useState(initialPeriod);
+  const [period, setPeriod] = useState(null); const [applied, setApplied] = useState(null);
+  useEffect(() => { api.profile().then((profile) => financialYear(Number(profile?.financialYearStartMonth) || 1)).catch(() => financialYear(1)).then((range) => { setPeriod(range); setApplied(range); }); }, []);
   const [report, setReport] = useState(null); const [tab, setTab] = useState("pnl"); const [openAccount, setOpenAccount] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const load = useCallback(async (dates) => { setBusy(true); setError(""); try { setReport(await api.financialReports(dates)); } catch (reason) { setReport(null); setError(reason.message); } finally { setBusy(false); } }, []);
-  useEffect(() => { load(applied); }, [applied, load]);
+  useEffect(() => { if (applied) load(applied); }, [applied, load]);
   const activeAccounts = useMemo(() => report?.generalLedger.accounts.filter((account) => account.openingNaturalMinor || account.periodDebitMinor || account.periodCreditMinor) ?? [], [report]);
   const apply = (event) => { event.preventDefault(); setApplied({ ...period }); setOpenAccount(null); };
   // Only offer accounts that can hold cash: receivables, tax credits, stock and deposits are
@@ -26,6 +33,7 @@ export function FinancialReportsPage() {
   const toggleCash = (id) => { const current = applied.cash.length ? applied.cash : usedCash; const cash = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]; if (cash.length) { setPeriod({ ...period, cash }); setApplied({ ...applied, cash }); } };
   const download = async () => { setBusy(true); setError(""); try { const type = reportTypes[tab]; const csv = await api.exportFinancialReport({ type, ...applied }); const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = `businessos-${type}-${applied.from}-to-${applied.to}.csv`; link.click(); URL.revokeObjectURL(url); } catch (reason) { setError(reason.message); } finally { setBusy(false); } };
 
+  if (!period) return <section className="accounting-page financial-reports-page"><p className="notice" role="status">Loading reports…</p></section>;
   return <section className="accounting-page financial-reports-page">
     <header className="page-heading"><div><p className="eyebrow">Financial statements</p><h1>Reports</h1><p className="page-blurb">Review your verified local ledger as a profit and loss statement, balance sheet, cash flow or account-by-account general ledger.</p></div><Link className="btn" to="/accounting">Open ledger</Link></header>
     <form className="report-period" onSubmit={apply}><label>From<input required type="date" value={period.from} onChange={(event) => setPeriod({ ...period, from: event.target.value })} /></label><label>To<input required type="date" value={period.to} onChange={(event) => setPeriod({ ...period, to: event.target.value })} /></label><button className="btn btn-primary" disabled={busy}>{busy ? "Loading…" : "Run report"}</button>{report ? <button type="button" className="btn" disabled={busy} onClick={download}>Download CSV</button> : null}</form>
