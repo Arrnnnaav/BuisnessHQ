@@ -829,3 +829,9 @@ html { scroll-padding-bottom: 96px; }
 /* Long app names must shrink (ellipsis) instead of widening the sidebar past its edge. */
 /* Vertical sidebar only: in the narrow-screen horizontal strip, shrinking groups made them overlap. */
 @media (min-width: 601px) { .sidebar nav, .sidebar .nav-section, .sidebar .nav-group-items, .sidebar .nav-title { min-width: 0; } }
+/* Split journal: a compact lines grid inside the journal panel. */
+.accounting-split > table, .accounting-split > p, .accounting-split > div { grid-column: 1 / -1; }
+.accounting-split table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.accounting-split th:first-child { width: 50%; } .accounting-split th:last-child { width: 40px; }
+.accounting-split th, .accounting-split td { padding: 4px; text-align: left; }
+.accounting-split td input, .accounting-split td select { width: 100%; }
