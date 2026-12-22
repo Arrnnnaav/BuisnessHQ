@@ -1,6 +1,6 @@
 {
   "name": "business-os",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "AI Business Operating System - A local-first AI operating layer for small businesses",
   "main": "apps/desktop/main.cjs",
   "type": "module",
