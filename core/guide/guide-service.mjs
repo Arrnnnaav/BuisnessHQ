@@ -192,6 +192,12 @@ function followUpWindow(value, now, timeZone) {
 // Questions about the owner's own records, answered from those records without an AI model.
 const FOLLOW_UPS = /\b(overdue|follow[- ]?ups?|chase|who (do|should) i (call|contact|follow up|chase))\b/i;
 const APPOINTMENTS = /\b(appointments?|bookings?|schedule|diary)\b/i;
+const MONEY = {
+  owe: /\b(?:(?:what|who|how much|whom)\b.*\b(?:do|should) (?:i|we) (?:owe|pay|need to pay)|(?:i|we) owe\b|(?:unpaid|overdue|outstanding|open)\b.*\b(?:supplier|vendor)|(?:supplier|vendor) bills?\b.*\b(?:unpaid|overdue|due|outstanding|open))/i,
+  owed: /\b(?:(?:who|which customers?|anyone|customers?)\b.*\b(?:owes?|has(?:n'?t| not) paid|have(?:n'?t| not) paid)|how much\b.*\b(?:owed?\b|outstanding|receivable)|(?:unpaid|overdue|outstanding|open) (?:invoices?|bills?|payments?)|(?:invoices?|bills?|payments?)\b.*\b(?:unpaid|overdue|outstanding|late))/i,
+  cash: /\b(?:how much (?:cash|money)\b.*\b(?:have|got|left|bank)|(?:cash|bank) balance)\b/i,
+  month: /\b(?:sales?|revenue|profit|expenses?|spen[dt]|earn(?:ed|ings)?|made)\b.*\bthis month\b|\bthis month'?s? (?:sales?|revenue|profit|expenses?)\b/i,
+};
 const REMIND = /^\s*(?:please\s+)?(?:remind me to|add (?:a )?(?:task|reminder|to-?do)(?: to)?:?)\s+(.+?)[\s.!?]*$/i;
 
 // Words that mean "I want to do a thing" rather than "explain this screen".
@@ -204,8 +210,8 @@ const POINTING_HINTS = /\b(where|which button|show me|point me|find the|can'?t f
 const SETUP_HINTS = [{ id: "search-console", terms: /search console|google search/i }, { id: "wordpress", terms: /wordpress|staging site/i }, { id: "email", terms: /email|mailbox/i }];
 
 export class GuideService {
-  constructor({ lifecycle, tasks, ai, audit, pluginManager, records = null, timeZoneFor = () => undefined } = {}) {
-    this.records = records; this.timeZoneFor = timeZoneFor;
+  constructor({ lifecycle, tasks, ai, audit, pluginManager, records = null, money = null, timeZoneFor = () => undefined } = {}) {
+    this.records = records; this.money = money; this.timeZoneFor = timeZoneFor;
     this.lifecycle = lifecycle;
     this.tasks = tasks;
     this.ai = ai;
@@ -216,7 +222,34 @@ export class GuideService {
 
   // Counts and names from the owner's CRM. Read-only; null when the question is not about
   // follow-ups or appointments or when the CRM is not available.
-  #recordsAnswer(tenantId, text) {
+  recordsAnswer(tenantId, text) { return this.#moneyAnswer(tenantId, text) ?? this.#crmAnswer(tenantId, text); }
+
+  // Exact totals from the owner's books, worked out here so an AI model can neither get them
+  // wrong nor see them.
+  #moneyAnswer(tenantId, text) {
+    if (!this.money || text.length > 120 || HOW_TO.test(text)) return null;
+    const kind = Object.keys(MONEY).find((key) => MONEY[key].test(text)); if (!kind) return null;
+    const currency = this.money(tenantId, "currency"); if (!currency) return null;
+    const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+    const amount = (minor) => new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(minor / 10 ** digits);
+    const today = localCalendarDate(new Date(), this.timeZoneFor(tenantId)); const open = (route, label) => [withRisk({ type: "navigation.open", route, label })];
+    if (kind === "cash" || kind === "month") {
+      const from = `${today.slice(0, 7)}-01`; const report = this.money(tenantId, "report")(from, today);
+      if (kind === "month") { const { totalRevenueMinor, totalExpenseMinor, netProfitMinor } = report.profitAndLoss; return { kind: "answer", text: `This month so far: sales ${amount(totalRevenueMinor)}, expenses ${amount(totalExpenseMinor)}, ${netProfitMinor < 0 ? "loss" : "profit"} ${amount(Math.abs(netProfitMinor))}.`, actions: open("/financial-reports", "Open reports") }; }
+      const { cashAccounts, closingCashMinor } = report.cashFlow;
+      return { kind: "answer", text: cashAccounts.length ? `${amount(closingCashMinor)} in ${cashAccounts.map((account) => account.name).join(", ")}, according to your books. Your bank may differ until you reconcile.` : "Your books have no cash or bank account yet.", actions: open("/bank-reconciliation", "Open bank reconciliation") };
+    }
+    const overdueOnly = /overdue|late|past due/i.test(text); const items = this.money(tenantId, kind).filter((item) => !overdueOnly || item.dueDate < today); const byName = new Map();
+    for (const item of items) { const row = byName.get(item.name) ?? { name: item.name, amountMinor: 0, lateMinor: 0 }; row.amountMinor += item.amountMinor; if (item.dueDate < today) row.lateMinor += item.amountMinor; byName.set(item.name, row); }
+    const rows = [...byName.values()].sort((left, right) => right.amountMinor - left.amountMinor); const sum = (key) => rows.reduce((total, row) => total + row[key], 0); const customer = kind === "owed";
+    const listed = rows.slice(0, 5).map((row) => `${row.name} ${amount(row.amountMinor)}${row.lateMinor && !overdueOnly ? row.lateMinor === row.amountMinor ? " (overdue)" : ` (${amount(row.lateMinor)} overdue)` : ""}`).join(", ") + (rows.length > 5 ? ` and ${rows.length - 5} more` : "");
+    const actions = open(customer ? "/receivables" : "/payables", customer ? "Open invoices" : "Open supplier bills");
+    if (!rows.length) return { kind: "answer", text: customer ? `No customer has an ${overdueOnly ? "overdue" : "unpaid"} invoice or bill.` : `You have no ${overdueOnly ? "overdue" : "unpaid"} supplier bills.`, actions };
+    const late = sum("lateMinor"); const total = `${amount(sum("amountMinor"))}${overdueOnly ? " overdue" : ""}`;
+    return { kind: "answer", text: `${customer ? `Customers owe you ${total}` : `You owe suppliers ${total}`}${late && !overdueOnly ? late === sum("amountMinor") ? ", all of it overdue" : `, of which ${amount(late)} is overdue` : ""}: ${listed}.`, actions };
+  }
+
+  #crmAnswer(tenantId, text) {
     if (!this.records) return null;
     const list = (kind) => { try { return this.records(tenantId, kind) ?? null; } catch { return null; } };
     const timeZone = this.timeZoneFor(tenantId); const now = new Date(); const people = new Map((list("contacts") ?? []).map((person) => [person.id, person.name])); const nameOf = (item) => people.get(item.contactId) ?? item.contactSnapshot?.name ?? item.title; const names = (items, pick) => items.slice(0, 5).map(pick).join(", ") + (items.length > 5 ? ` and ${items.length - 5} more` : "");
@@ -449,7 +482,7 @@ export class GuideService {
       return { kind: "confirm", text: `Add "${action.title}" to your tasks? Say yes or press Add task.`, actions: [action] };
     }
 
-    const answer = this.#recordsAnswer(tenantId, trimmed);
+    const answer = this.recordsAnswer(tenantId, trimmed);
     if (answer) return answer;
 
     const setup = SETUP_HINTS.find((item) => item.terms.test(trimmed));
@@ -459,6 +492,9 @@ export class GuideService {
     }
 
     if (HOW_TO.test(trimmed) && topicRoute(trimmed)) return this.#howTo(tenantId, topicRoute(trimmed));
+
+    // Social posting and WhatsApp are built-in screens, not apps to add.
+    if (/\b(whatsapp|instagram|facebook|linkedin|social)\b/i.test(trimmed) && !/\b(ads?|adverts?|campaigns?)\b/i.test(trimmed)) return this.#howTo(tenantId, topicRoute(trimmed) ?? "/social-publishing");
 
     if (GOAL_HINTS.test(trimmed) || this.recommender.score(trimmed).length > 0) {
       const result = await this.recommend(tenantId, trimmed, { generate });

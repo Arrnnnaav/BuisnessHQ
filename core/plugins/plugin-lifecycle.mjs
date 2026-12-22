@@ -75,7 +75,8 @@ export class PluginLifecycle {
   list(tenantId) {
     const records = [...this.installations.values()];
     const scoped = tenantId ? records.filter((record) => record.tenantId === tenantId) : records;
-    return scoped.sort((left, right) => left.order - right.order);
+    // A saved record for an app that no longer ships is kept on disk but ignored.
+    return scoped.filter((record) => !this.plugins || this.plugins.manifestFor(record.pluginId)).sort((left, right) => left.order - right.order);
   }
 
   // What the Apps & Features screen renders: every bundled app, installed or not.

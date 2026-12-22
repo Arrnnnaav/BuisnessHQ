@@ -1,4 +1,5 @@
 """Fill a supplier bill from a picture, offline, under the desktop app's security policy."""
+import base64
 import os
 from pathlib import Path
 import re
@@ -32,6 +33,11 @@ with tempfile.TemporaryDirectory(prefix="bos-ocr-bill-") as root:
             paper.set_content(BILL)
             picture = {"name": "bill.png", "mimeType": "image/png", "buffer": paper.screenshot(full_page=True)}
 
+            digital = paper.pdf(print_background=True)
+            encoded = base64.b64encode(picture["buffer"]).decode()
+            paper.set_content(f'<body style="margin:0"><img style="width:100%" src="data:image/png;base64,{encoded}">')
+            scanned = paper.pdf(print_background=True)
+
             context = browser.new_context()
             outside = []
             context.on("request", lambda request: None if request.url.startswith((origin, "blob:", "data:")) else outside.append(request.url))
@@ -57,8 +63,11 @@ with tempfile.TemporaryDirectory(prefix="bos-ocr-bill-") as root:
 
             page.goto(f"{origin}/payables")
             chooser = page.get_by_label("Picture of the bill")
+            chooser.set_input_files({"name": "bill.txt", "mimeType": "text/plain", "buffer": b"bill"})
+            page.get_by_text("Choose a photo, screenshot or PDF", exact=False).first.wait_for()
             chooser.set_input_files({"name": "bill.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"})
-            page.get_by_text("take a screenshot of the page", exact=False).wait_for()
+            page.get_by_text("This PDF could not be opened", exact=False).wait_for()
+            assert chooser.count() == 1
 
             started = time.monotonic()
             chooser.set_input_files(picture)
@@ -68,6 +77,14 @@ with tempfile.TemporaryDirectory(prefix="bos-ocr-bill-") as root:
             for label, value in expected.items():
                 actual = page.get_by_label(label, exact=True).input_value()
                 assert actual == value, f"{label}: {actual!r}"
+            # A PDF with real text and a scanned PDF (picture only) fill the same fields.
+            for name, document in (("text", digital), ("scan", scanned)):
+                page.reload()
+                chooser.set_input_files({"name": f"{name}.pdf", "mimeType": "application/pdf", "buffer": document})
+                page.get_by_text("Filled in: invoice number, issue date, due date, amount, GST.", exact=False).wait_for(timeout=60000)
+                for label, value in expected.items():
+                    actual = page.get_by_label(label, exact=True).input_value()
+                    assert actual == value, f"{name} PDF {label}: {actual!r}"
             assert call("GET", "/api/payables/bills")["data"] == [], "reading a picture must never record a bill"
 
             # Save the suggested supplier; reading again selects it, and the owner's click records the bill.

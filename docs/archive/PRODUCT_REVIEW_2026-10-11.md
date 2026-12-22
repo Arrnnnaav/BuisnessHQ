@@ -130,6 +130,6 @@ Offer assisted onboarding and a bounded pilot before self-service subscriptions.
 
 Pricing needs customer interviews and actual support/AI/hosting costs. A setup charge plus recurring maintenance is an experiment to validate, not an established price. The sales page, demo, support policy and cancellation/export flow must describe exactly which connected workflows work.
 
-Implementation order, acceptance criteria and evidence requirements: [SHIP_PLAN.md](SHIP_PLAN.md). Website ownership and future improvement routing: [UIBUILDER_INTEGRATION.md](UIBUILDER_INTEGRATION.md). Current release evidence: [RELEASE_READINESS.md](RELEASE_READINESS.md).
+Implementation order, acceptance criteria and evidence requirements: [SHIP_PLAN.md](../SHIP_PLAN.md). Website ownership and future improvement routing: [UIBUILDER_INTEGRATION.md](../UIBUILDER_INTEGRATION.md). Current release evidence: [RELEASE_READINESS.md](../RELEASE_READINESS.md).
 
 Market comparison and proposed differentiation: [COMPETITIVE_RESEARCH_2026-10-11.md](COMPETITIVE_RESEARCH_2026-10-11.md), covering 21 commercial products, 17 repositories and 58 missing/incomplete capabilities.

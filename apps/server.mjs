@@ -44,13 +44,14 @@ import { taskSyncAction } from "./task-sync-api.mjs";
 
 const syncPairingActions = new Set(["request", "inspect", "invite", "accept", "code", "confirm", "cancel-request", "disconnect", "retry-invitation"]);
 const syncExchangeActions = new Set(["send", "review", "receive", "checkpoint", "commit"]);
-const profileTextFields = new Set(["businessName", "legalName", "industry", "description", "website", "email", "phone", "whatsapp", "address", "city", "state", "country", "postalCode", "timezone", "currency", "aiMode", "localModel", "gstin"]);
+const profileTextFields = new Set(["businessName", "legalName", "industry", "description", "website", "email", "phone", "whatsapp", "address", "city", "state", "country", "postalCode", "timezone", "currency", "aiMode", "localModel", "gstin", "upiId"]);
 const quoteSellerFields = new Set(["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"]);
+const UPI_ID = /^[a-z0-9._-]{2,100}@[a-z][a-z0-9]{1,63}$/i;
 const boundedStrings = (value) => Array.isArray(value) && value.length <= 100 && value.every((item) => typeof item === "string" && item.length <= 1000);
 function validProfileUpdate(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   return Object.entries(input).every(([key, value]) => {
-    if (profileTextFields.has(key)) return typeof value === "string" && value.length <= (quoteSellerFields.has(key) ? 500 : 10000) && (key !== "aiMode" || ["balanced", "private", "quality", "economical"].includes(value)) && (key !== "gstin" || value === "" || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value));
+    if (profileTextFields.has(key)) return typeof value === "string" && value.length <= (quoteSellerFields.has(key) ? 500 : 10000) && (key !== "aiMode" || ["balanced", "private", "quality", "economical"].includes(value)) && (key !== "gstin" || value === "" || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value)) && (key !== "upiId" || value === "" || UPI_ID.test(value));
     if (key === "financialYearStartMonth") return Number.isInteger(value) && value >= 1 && value <= 12;
     if (key === "serviceAreas" || key === "goals") return boundedStrings(value);
     if (key === "hours") return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -159,6 +160,7 @@ await firstPartyPackages.save();
 const latestFirstPartyPackages = () => {
   const latest = new Map();
   for (const item of firstPartyPackages.list()) {
+    if (!FIRST_PARTY_PACKAGES.some((shipped) => shipped.type === item.type && shipped.id === item.id)) continue; // published by an older version
     const key = `${item.type}:${item.id}`;
     const current = latest.get(key);
     if (!current || item.version.localeCompare(current.version, undefined, { numeric: true }) > 0) latest.set(key, item);
@@ -225,8 +227,18 @@ const customerPlugins = { contacts: "crm", leads: "crm", appointments: "crm", bo
 // The Guide is core (ruling R5): available on a workspace with nothing installed, which
 // is exactly when an owner needs to be told what to install.
 // The assistant reads (never writes) CRM leads and appointments to answer "who is overdue?".
+// The same for money: open invoices, credit bills, supplier bills and the books.
+const moneyRecords = (tenantId, kind) => {
+  if (kind === "currency") return ledger.trialBalance(tenantId).functionalCurrency;
+  if (kind === "owed") return [
+    ...(receivables.exportData(tenantId).invoices ?? []).filter((item) => item.ledgerJournalId && item.outstandingMinor > 0).map((item) => ({ name: item.customerSnapshot.name, dueDate: item.dueDate, amountMinor: item.outstandingMinor })),
+    ...indiaBilling.creditOutstanding(tenantId).map((item) => ({ name: item.customerSnapshot.name, dueDate: item.dueDate ?? item.issueDate, amountMinor: item.outstandingMinor })),
+  ];
+  if (kind === "owe") return (payables.exportData(tenantId).bills ?? []).filter((item) => item.ledgerJournalId && item.outstandingMinor > 0 && item.status !== "reversed").map((item) => ({ name: item.supplierSnapshot.name, dueDate: item.dueDate, amountMinor: item.outstandingMinor }));
+  return (from, to) => buildFinancialReports(ledger.exportData(tenantId), { from, to });
+};
 const guideProfileZones = new Map();
-const guide = new GuideService({ lifecycle, tasks, ai, audit, pluginManager: plugins, records: (tenantId, kind) => lifecycle.list(tenantId).some((record) => record.pluginId === "crm" && record.state === "enabled") ? customerWork.list(tenantId, kind) : null, timeZoneFor: (tenantId) => guideProfileZones.get(tenantId) });
+const guide = new GuideService({ lifecycle, tasks, ai, audit, pluginManager: plugins, money: (tenantId, kind) => moneyRecords(tenantId, kind), records: (tenantId, kind) => lifecycle.list(tenantId).some((record) => record.pluginId === "crm" && record.state === "enabled") ? customerWork.list(tenantId, kind) : null, timeZoneFor: (tenantId) => guideProfileZones.get(tenantId) });
 // Internal PointAI. Element values never reach here: the browser does not collect them and
 // the matcher strips anything that arrives anyway (guide spec section 23).
 const pointai = new ElementMatcher({ ai, audit });
@@ -576,7 +588,7 @@ async function handleRequest(req, res) {
     const indiaReceiptRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)\/receipts$/);
     if (indiaReceiptRoute && req.method === "POST") { const result = await indiaBilling.recordReceipt(user.id, decodeURIComponent(indiaReceiptRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.payment-recorded", ownerId: user.id, saleId: result.id }, result), 201); }
     const indiaSaleRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)(?:\/(print))?$/);
-    if (indiaSaleRoute && req.method === "GET") { const sale = indiaBilling.getSale(user.id, decodeURIComponent(indiaSaleRoute[1])); if (!sale) return json(res, { error: "Sale not found" }, 404); if (!indiaSaleRoute[2]) return json(res, sale); const output = printableIndiaBill(sale); audit.record({ action: "india-billing.sale-printed", ownerId: user.id, saleId: sale.id }); res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${sale.number.replace("/", "-")}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return; }
+    if (indiaSaleRoute && req.method === "GET") { const sale = indiaBilling.getSale(user.id, decodeURIComponent(indiaSaleRoute[1])); if (!sale) return json(res, { error: "Sale not found" }, 404); if (!indiaSaleRoute[2]) return json(res, sale); const output = printableIndiaBill(sale, { upi: (await tenants.get(user)).profile }); audit.record({ action: "india-billing.sale-printed", ownerId: user.id, saleId: sale.id }); res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${sale.number.replace("/", "-")}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return; }
 
     if (url.pathname === "/api/receivables/settings") {
       if (req.method === "GET") return json(res, receivables.settings(user.id));
@@ -625,7 +637,7 @@ async function handleRequest(req, res) {
       if (req.method === "GET" && !action) { const result = receivables.invoiceDetail(user.id, invoiceId); return result ? json(res, result) : json(res, { error: "Invoice not found" }, 404); }
       if (req.method === "GET" && action === "print") {
         const detail = receivables.invoiceDetail(user.id, invoiceId); if (!detail) return json(res, { error: "Invoice not found" }, 404);
-        const output = printableInvoice(detail); audit.record({ action: "receivables.invoice-printed", ownerId: user.id, invoiceId });
+        const output = printableInvoice({ ...detail, upi: (await tenants.get(user)).profile }); audit.record({ action: "receivables.invoice-printed", ownerId: user.id, invoiceId });
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${detail.invoice.number}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return;
       }
       if (req.method === "POST" && action === "payments") {
@@ -1019,7 +1031,7 @@ async function handleRequest(req, res) {
     if (url.pathname.match(/^\/api\/credentials\/(gemini|nvidia|openrouter|openai|typesafe)$/) && req.method === "DELETE") { const provider = url.pathname.split("/").at(-1); await vault.remove(user.id, provider === "gemini" ? ["gemini", "ai"] : provider); audit.record({ action: "credential.removed", provider, ownerId: user.id }); return json(res, { integrations: vault.status(user.id) }); }
     if (url.pathname === "/api/model-route" && req.method === "POST") { const input = await body(req); const status = await ai.status(); return json(res, aiRouteFor(user.id, status, input).route); }
     if (url.pathname === "/api/ai/pull" && req.method === "POST") { const input = await body(req); return json(res, await ai.pullModel(input.model)); }
-    if (url.pathname === "/api/ai/chat" && req.method === "POST") { const input = await body(req); if (!String(input.prompt ?? "").trim()) throw new Error("A prompt is required"); const tenant = await tenants.get(user); const brain = await brains.get(user.id); const now = new Date().toISOString(); const verifiedIds = new Set(brain.list({ status: "verified" }).filter((record) => (!record.validFrom || record.validFrom <= now) && (!record.validTo || record.validTo > now)).map((record) => record.id)); const keywordContext = brain.resolve(input.prompt, { limit: 8 }); let semanticContext = []; try { semanticContext = await (await semantic.get(user.id)).search(input.prompt, { limit: 8 }); } catch (error) { audit.record({ action: "semantic.search-fallback", ownerId: user.id, reason: error.message }); } semanticContext = semanticContext.filter((document) => document.type !== "knowledge" || verifiedIds.has(document.sourceId)); const status = await ai.status(); const { route, credentials } = aiRouteFor(user.id, status, { mode: input.mode ?? tenant.profile.aiMode ?? "balanced", task: input.task ?? "reasoning", requiresPrivate: input.requiresPrivate }); const companyContext = { profile: tenant.profile, catalog: tenant.catalog.slice(0, 30), knowledge: keywordContext.records.filter((record) => verifiedIds.has(record.id)), semanticContext, skills: keywordContext.skills }; const result = await ai.generate({ route, credentials, messages: [{ role: "system", content: `You are BusinessOS, a careful business operations assistant. Use only verified company context. State when information is missing. Never claim an external action was performed. Company context: ${JSON.stringify(companyContext)}` }, { role: "user", content: input.prompt }], structured: input.structured === true }); audit.record({ action: "ai.generated", ownerId: user.id, provider: result.provider, model: result.model, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens }); return json(res, result); }
+    if (url.pathname === "/api/ai/chat" && req.method === "POST") { const input = await body(req); if (!String(input.prompt ?? "").trim()) throw new Error("A prompt is required"); const tenant = await tenants.get(user); guideProfileZones.set(user.id, tenant.profile.timezone || undefined); const fromRecords = guide.recordsAnswer(user.id, String(input.prompt).trim()); if (fromRecords) return json(res, { ...fromRecords, provider: "records" }); const brain = await brains.get(user.id); const now = new Date().toISOString(); const verifiedIds = new Set(brain.list({ status: "verified" }).filter((record) => (!record.validFrom || record.validFrom <= now) && (!record.validTo || record.validTo > now)).map((record) => record.id)); const keywordContext = brain.resolve(input.prompt, { limit: 8 }); let semanticContext = []; try { semanticContext = await (await semantic.get(user.id)).search(input.prompt, { limit: 8 }); } catch (error) { audit.record({ action: "semantic.search-fallback", ownerId: user.id, reason: error.message }); } semanticContext = semanticContext.filter((document) => document.type !== "knowledge" || verifiedIds.has(document.sourceId)); const status = await ai.status(); const { route, credentials } = aiRouteFor(user.id, status, { mode: input.mode ?? tenant.profile.aiMode ?? "balanced", task: input.task ?? "reasoning", requiresPrivate: input.requiresPrivate }); const companyContext = { profile: tenant.profile, catalog: tenant.catalog.slice(0, 30), knowledge: keywordContext.records.filter((record) => verifiedIds.has(record.id)), semanticContext, skills: keywordContext.skills }; const result = await ai.generate({ route, credentials, messages: [{ role: "system", content: `You are BusinessOS, a careful business operations assistant. Use only verified company context. State when information is missing. Never claim an external action was performed. Company context: ${JSON.stringify(companyContext)}` }, { role: "user", content: input.prompt }], structured: input.structured === true }); audit.record({ action: "ai.generated", ownerId: user.id, provider: result.provider, model: result.model, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens }); return json(res, result); }
     if (url.pathname === "/api/sandbox/run" && req.method === "POST") return json(res, sandbox.execute({ ...await body(req), tenantId: user.id }), 201);
     if (url.pathname === "/api/catalog" && req.method === "GET") return json(res, await tenants.listCatalog(user));
     if (url.pathname === "/api/catalog/workbook" && req.method === "GET") return json(res, await tenants.getWorkbook(user));

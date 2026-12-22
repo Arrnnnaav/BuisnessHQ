@@ -27,10 +27,11 @@ assert.equal(lifecycle.catalog(TENANT).every((app) => app.installed === false), 
 await lifecycle.ensureDefaults(TENANT);
 const installedIds = lifecycle.list(TENANT).map((record) => record.pluginId);
 for (const id of ["catalog", "seo", "pricing"]) assert.ok(installedIds.includes(id), `${id} should be installed`);
-// The SEO pilot uses the verified company URL directly. The unfinished website app is
-// not silently installed as a fake dependency.
-assert.equal(installedIds.includes("website"), false);
-assert.equal(lifecycle.catalog(TENANT).find((app) => app.id === "website").installable, false);
+// A workspace that saved an app which no longer ships must still open.
+lifecycle.installations.set(`${TENANT}:retired`, { tenantId: TENANT, pluginId: "website", state: "enabled", order: 99 });
+assert.equal(lifecycle.list(TENANT).some((record) => record.pluginId === "website"), false);
+assert.ok(lifecycle.navigationFor(TENANT).tree());
+lifecycle.installations.delete(`${TENANT}:retired`);
 
 // Installing reports which dependencies were brought in, so the UI can say so.
 const crm = await lifecycle.install(TENANT, "crm");
@@ -67,8 +68,8 @@ assert.equal(lifecycle.health(TENANT, "pricing").status, "disabled");
 // Uninstall removes navigation entirely and records the data decision separately.
 assert.equal(lifecycle.navigationFor(TENANT).tree().plugins.some((item) => item.id === "seo"), true);
 assert.equal(audit.list({ action: "plugin.data-deleted" }).length, 0);
-await lifecycle.install(TENANT, "reviews");
-await lifecycle.uninstall(TENANT, "reviews", { keepData: false });
+await lifecycle.install(TENANT, "google_business");
+await lifecycle.uninstall(TENANT, "google_business", { keepData: false });
 assert.equal(audit.list({ action: "plugin.data-deleted" }).length, 1);
 assert.equal(audit.list({ action: "plugin.uninstalled" }).at(-1).dataRetained, false);
 

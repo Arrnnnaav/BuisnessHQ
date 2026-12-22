@@ -101,7 +101,7 @@ Depends on 1.
 - [x] Bind sandbox runs and workflow audit events to their owner; test two-owner API separation.
 - [x] Refuse a missing/corrupt vault key when opening existing encrypted credentials.
 
-Evidence: [2026-10-12 build progress](../docs/BUILD_PROGRESS_2026-10-12.md). All 49 selftest suites, lint and dashboard build pass locally. Hosted identity remains open below.
+Evidence: [2026-10-12 build progress](../docs/archive/BUILD_PROGRESS_2026-10-12.md). All 49 selftest suites, lint and dashboard build pass locally. Hosted identity remains open below.
 
 ## Delivered customer foundation
 - [x] Serialize tenant profile/catalog/workbook/package/SEO mutations, commit only after persistence and reject corrupt/duplicate tenant records; concurrent/failure/restart regression suite.
@@ -135,11 +135,11 @@ Update this list with concrete completed evidence. General release remains block
 
 ## 4. Feature-by-feature delivery (2026-10-18)
 
-See `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md` for the ordered inventory, REA receipts, product gaps and limits.
+See `docs/archive/FEATURE_RESEARCH_BUILD_2026-10-18.md` for the ordered inventory, REA receipts, product gaps and limits.
 
 - [x] Inventory current BusinessOS capabilities and launch gaps; select a vertical slice with comparable product and repository evidence.
 - [x] Build owner-managed appointments within CRM with tenant-safe API, visible UI, exports and overlap checks.
-- [x] Verify appointment unit/API/E2E behavior, lint and build; record results in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`.
+- [x] Verify appointment unit/API/E2E behavior, lint and build; record results in `docs/archive/FEATURE_RESEARCH_BUILD_2026-10-18.md`.
 - [x] Public owner-offered booking requests, bounded availability, consent, conflict prevention and per-peer rate controls; see the feature research log for hosted limits.
 - [x] Run REA on the public booking page, complete a synthetic request and remove the desktop install prompt observed on that page.
 - [x] Mark manually blocked owner-offered booking times as unavailable, with a cancellation regression.

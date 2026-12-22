@@ -101,7 +101,7 @@ Current primary references captured with REA: [Supabase Auth configuration](http
 
 Next implementation gate: choose a hosted identity and database/deployment environment, then migrate all authoritative stores behind one request-scoped transaction and tenant identity boundary. Rehearse an upgrade and rollback on an isolated PostgreSQL instance, verify non-owner reads/writes under RLS, and test email confirmation/recovery with the chosen sender. The owner has not named a host or payment provider, so no live environment or identity-provider acceptance is claimed here.
 
-Database implementation follow-up: added a transaction-scoped PostgreSQL task repository as an isolated adapter against the reviewed schema. Synthetic two-owner tests verify CRUD, due counts and RLS context in a temporary PostgreSQL 16 container, while the JSON server remains the only runnable product mode. See [PostgreSQL migration plan](POSTGRES_MIGRATION.md) for the compatibility and rollback boundary. The old bulk JSON importer can partially write data and must be replaced before cutover.
+Database implementation follow-up: added a transaction-scoped PostgreSQL task repository as an isolated adapter against the reviewed schema. Synthetic two-owner tests verify CRUD, due counts and RLS context in a temporary PostgreSQL 16 container, while the JSON server remains the only runnable product mode. See [PostgreSQL migration plan](../POSTGRES_MIGRATION.md) for the compatibility and rollback boundary. The old bulk JSON importer can partially write data and must be replaced before cutover.
 
 ## Feature 4: Workspace portability and deletion — first slice
 

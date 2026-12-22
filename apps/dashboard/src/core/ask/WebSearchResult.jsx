@@ -4,14 +4,14 @@ import { validResults } from "../../plugins/customer-work/ResearchSearch.jsx";
 import { researchSource } from "../../plugins/customer-work/research-sources.js";
 
 // One web search. The links appear first; the short answer follows when an AI model is ready.
-export function WebSearchResult({ query }) {
-  const [found, setFound] = useState(null); const [error, setError] = useState(""); const [answer, setAnswer] = useState({ busy: false });
+export function WebSearchResult({ query, onSearched }) {
+  const [found, setFound] = useState(null); const [error, setError] = useState(null); const [answer, setAnswer] = useState({ busy: false });
   useEffect(() => {
     let current = true; const update = (setter) => (value) => { if (current) setter(value); };
     const run = async () => {
       let result;
       try { result = await api.askWebSearch(query); if (!validResults(result?.results)) throw new Error("The search response was incomplete. Try again."); }
-      catch (cause) { update(setError)(cause.message); return; }
+      catch (cause) { update(setError)(cause); return; } finally { if (current) onSearched(); }
       update(setFound)(result); if (!current || !result.results.length) return;
       update(setAnswer)({ busy: true });
       try { update(setAnswer)({ busy: false, ...(await api.askWebAnswer(query, result.results)) }); }
@@ -21,7 +21,7 @@ export function WebSearchResult({ query }) {
     const timer = setTimeout(run, 0);
     return () => { current = false; clearTimeout(timer); };
   }, [query]);
-  if (error) return <div className="auth-error" role="alert"><p>{error}</p><p>Web search uses the free Agent Reach tool, installed separately. <a href={researchSource("agent-reach").setupUrl} target="_blank" rel="noreferrer">Setup guide</a></p></div>;
+  if (error) return <div className="auth-error" role="alert"><p>{error.message}</p>{error.status === 503 && <p>Web search uses the free Agent Reach tool, installed separately. <a href={researchSource("agent-reach").setupUrl} target="_blank" rel="noreferrer">Setup guide</a></p>}</div>;
   if (!found) return <p className="notice" role="status">Searching the web…</p>;
   if (!found.results.length) return <p className="notice" role="status">Nothing useful was found. Try different words.</p>;
   return <article className="card web-answer"><h2>From the web</h2>

@@ -5,8 +5,8 @@ import { AuditLog, EventBus, PluginManager, PolicyEngine } from "../core/runtime
 const manager = new PluginManager({ root: resolve("plugins") });
 const plugins = await manager.discover();
 assert.ok(plugins.length >= 10);
-const order = manager.resolveOrder(["seo"]);
-assert.ok(order.indexOf("website") < order.indexOf("seo"));
+const order = manager.resolveOrder(["quotations"]);
+assert.ok(order.indexOf("catalog") >= 0 && order.indexOf("catalog") < order.indexOf("quotations"));
 
 const events = new EventBus();
 const audit = new AuditLog();

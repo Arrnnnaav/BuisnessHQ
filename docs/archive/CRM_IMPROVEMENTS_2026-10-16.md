@@ -14,7 +14,7 @@ CSV columns: `contact_name,email,company,lead_title,detail,status,source,source_
 - Optional on-demand Jev ranking suggests which open leads match listed services and state a concrete need. It never changes stage or sends a message.
 - Harvey CSV import creates contacts; it does not automatically create outreach or a qualified lead.
 - Quote approval and customer acceptance require owner action and evidence. Emails/calls logged in CRM are owner statements, not provider delivery receipts.
-- Website backends can submit key-authenticated enquiries to CRM with submission replay protection. Each new enquiry creates an owner follow-up task. With a connected Resend sender, reply permission and external writes enabled, CRM attempts one fixed acknowledgment and records the provider message ID or failure. See [reply setup](CRM_REPLY_SETUP.md).
+- Website backends can submit key-authenticated enquiries to CRM with submission replay protection. Each new enquiry creates an owner follow-up task. With a connected Resend sender, reply permission and external writes enabled, CRM attempts one fixed acknowledgment and records the provider message ID or failure. See [reply setup](../CRM_REPLY_SETUP.md).
 - Resend signed webhooks can record delivery outcomes and receive plain-text customer email into an owner inbox. The owner can link a message to a matching lead, request an editable AI draft, and send one confirmed email reply. A narrow Meta WhatsApp Cloud API connection can receive signed text messages and send one reviewed reply inside the customer service window. Google Business Profile can load reviews for a connected location and publish an owner-confirmed reply.
 
 ## Next integrations, in dependency order
