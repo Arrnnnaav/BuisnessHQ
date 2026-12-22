@@ -1,0 +1,25 @@
+import { currencyDigits } from "../data/quote-money.mjs";
+
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+
+export function printableInvoice({ invoice, payments = [], credits = [] } = {}) {
+  if (!invoice || invoice.status === "pending_post" || !invoice.ledgerJournalId || !Array.isArray(invoice.lines) || !invoice.lines.length) throw new Error("Only a posted invoice can be printed");
+  const digits = currencyDigits(invoice.currency); const factor = 10 ** digits;
+  const money = (minor) => {
+    if (!Number.isSafeInteger(minor) || minor < 0) throw new Error("Invalid invoice amount");
+    const whole = Math.floor(minor / factor); const fraction = String(minor % factor).padStart(digits, "0");
+    return `${invoice.currency} ${whole}${digits ? `.${fraction}` : ""}`;
+  };
+  let total = 0;
+  const rows = invoice.lines.map((line) => {
+    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1 || !Number.isSafeInteger(line.unitMinor) || line.unitMinor < 0 || !Number.isSafeInteger(line.amountMinor) || line.amountMinor !== line.quantity * line.unitMinor) throw new Error("Invalid invoice line amount");
+    total += line.amountMinor; if (!Number.isSafeInteger(total)) throw new Error("Invalid invoice total");
+    return `<tr><td>${escapeHtml(line.description)}</td><td>${line.quantity}</td><td>${money(line.unitMinor)}</td><td>${money(line.amountMinor)}</td></tr>`;
+  }).join("");
+  if (total !== invoice.totalMinor) throw new Error("Invoice total does not match its lines");
+  const party = (record) => Object.values(record ?? {}).filter(Boolean).map(escapeHtml).join("<br>");
+  const postedPayments = payments.filter((item) => item.status === "posted" && item.reversal?.status !== "posted").reduce((sum, item) => sum + item.amountMinor, 0);
+  const postedCredits = credits.filter((item) => item.status === "posted" && item.reversal?.status !== "posted").reduce((sum, item) => sum + item.amountMinor, 0);
+  if (invoice.totalMinor - postedPayments - postedCredits !== invoice.outstandingMinor) throw new Error("Invoice balance does not match its settlements");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${escapeHtml(invoice.number)}</title><style>body{font:16px system-ui,sans-serif;color:#17202a;max-width:850px;margin:2rem auto;padding:0 1rem}header{display:flex;justify-content:space-between;gap:2rem}table{width:100%;border-collapse:collapse;margin:2rem 0}th,td{text-align:left;padding:.65rem;border-bottom:1px solid #ccc}th:not(:first-child),td:not(:first-child){text-align:right}.summary{margin-left:auto;max-width:360px}.summary p{display:flex;justify-content:space-between;gap:2rem}.balance{font-weight:700;font-size:1.1rem}@media(max-width:600px){header{display:block}}@media print{body{margin:0;padding:0}}</style></head><body><header><div><h1>Invoice ${escapeHtml(invoice.number)}</h1><p>Issued ${escapeHtml(invoice.issueDate)}<br>Due ${escapeHtml(invoice.dueDate)}</p></div><div><h2>From</h2><p>${party(invoice.sellerSnapshot)}</p></div></header><h2>Bill to</h2><p>${party(invoice.customerSnapshot)}</p><table><thead><tr><th>Description</th><th>Quantity</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="summary"><p><span>Total</span><span>${money(invoice.totalMinor)}</span></p><p><span>Payments</span><span>${money(postedPayments)}</span></p><p><span>Credits</span><span>${money(postedCredits)}</span></p><p class="balance"><span>Amount due</span><span>${money(invoice.outstandingMinor)}</span></p></section><p>Payment processing and tax filing are not provided by BusinessOS. This document records owner-entered amounts.</p></body></html>`;
+}

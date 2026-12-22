@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { CredentialVault } from "../core/security/credential-vault.mjs";
+import { TaskStore } from "../core/tasks/task-store.mjs";
+import { acceptPairedTaskSnapshot, createPairedTaskSnapshot, disconnectTaskPair, loadTaskPairKey, storeTaskPair } from "../core/sync/pair-key-store.mjs";
+import { openSnapshot, sealSnapshot } from "../core/sync/snapshot-envelope.mjs";
+
+test("pair key stays encrypted and remains scoped to its workspace after restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "businessos-sync-vault-"));
+  try {
+    const options = { stateFile: join(root, "vault.json"), keyFile: join(root, ".vault-key") };
+    const vault = new CredentialVault(options); await vault.load();
+    const tasks = new TaskStore({ stateFile: join(root, "tasks.json") }); await tasks.load();
+    await tasks.create("owner", { title: "Follow up" });
+    const key = randomBytes(32), args = { vault, tasks, tenantId: "owner", deviceId: "a", peerId: "b", base: tasks.list("owner"), key };
+    const { baseHash } = await storeTaskPair(args);
+    const disk = `${await readFile(options.stateFile, "utf8")}\n${await readFile(tasks.stateFile, "utf8")}`;
+    assert.equal(disk.includes(key.toString("hex")), false);
+    const restartedVault = new CredentialVault(options); await restartedVault.load();
+    const restartedTasks = new TaskStore({ stateFile: tasks.stateFile }); await restartedTasks.load();
+    assert.deepEqual(loadTaskPairKey({ vault: restartedVault, tasks: restartedTasks, tenantId: "owner", peerId: "b" }), key);
+    await restartedTasks.confirmSyncVerification("owner", "b", key, restartedTasks.syncVerificationCode("owner", "b", key));
+    const remote = [...args.base, { ...args.base[0], id: "remote", title: "Remote follow-up" }];
+    const envelope = sealSnapshot(key, { version: 1, workspace: "owner", sender: "b", recipient: "a", baseHash, epoch: 0, sequence: 1 }, remote);
+    await assert.rejects(restartedTasks.applySyncSnapshot("owner", { base: args.base, remote, expectedLocal: args.base }), /authenticated sync/);
+    await acceptPairedTaskSnapshot({ vault: restartedVault, tasks: restartedTasks, tenantId: "owner", peerId: "b", envelope, expectedLocal: args.base });
+    assert.equal(restartedTasks.list("owner").length, 2);
+    assert.equal((await acceptPairedTaskSnapshot({ vault: restartedVault, tasks: restartedTasks, tenantId: "owner", peerId: "b", envelope, expectedLocal: restartedTasks.list("owner") })).alreadyApplied, true);
+    const sent = await createPairedTaskSnapshot({ vault: restartedVault, tasks: restartedTasks, tenantId: "owner", peerId: "b" });
+    assert.equal(sent.sequence, 1);
+    assert.doesNotMatch(JSON.stringify(sent), /Remote follow-up/);
+    assert.equal(openSnapshot(key, sent, { workspace: "owner", sender: "a", recipient: "b", baseHash, epoch: 0, lastSequence: 0 }).records.length, 2);
+    const path = restartedTasks.stateFile, blocker = join(root, "blocked"); await writeFile(blocker, "keep");
+    restartedTasks.stateFile = join(blocker, "tasks.json");
+    await assert.rejects(createPairedTaskSnapshot({ vault: restartedVault, tasks: restartedTasks, tenantId: "owner", peerId: "b" }));
+    restartedTasks.stateFile = path;
+    const afterRestart = new TaskStore({ stateFile: path }); await afterRestart.load();
+    const next = await createPairedTaskSnapshot({ vault: restartedVault, tasks: afterRestart, tenantId: "owner", peerId: "b" });
+    assert.equal(next.sequence, 2, "failed writes do not commit sequence increments");
+    assert.throws(() => loadTaskPairKey({ vault: restartedVault, tasks: restartedTasks, tenantId: "other", peerId: "b" }), /unavailable/);
+    const entries = Object.keys(restartedVault.entries).length;
+    await assert.rejects(storeTaskPair({ ...args, vault: restartedVault, tasks: restartedTasks }), /already exists/);
+    assert.equal(Object.keys(restartedVault.entries).length, entries, "failed pairing removes only its own temporary key");
+    assert.deepEqual(loadTaskPairKey({ vault: restartedVault, tasks: restartedTasks, tenantId: "owner", peerId: "b" }), key);
+    await assert.rejects(afterRestart.removeSyncPair("owner", "b", "task_sync_00000000-0000-0000-0000-000000000000"), /pairing changed/);
+    assert.deepEqual(loadTaskPairKey({ vault: restartedVault, tasks: afterRestart, tenantId: "owner", peerId: "b" }), key);
+    const disconnected = await disconnectTaskPair({ vault: { remove: async () => { throw new Error("disk error"); } }, tasks: afterRestart, tenantId: "owner", peerId: "b" });
+    assert.deepEqual(disconnected, { disconnected: true, keyRemoved: false });
+    assert.throws(() => loadTaskPairKey({ vault: restartedVault, tasks: afterRestart, tenantId: "owner", peerId: "b" }), /unavailable/);
+    const final = new TaskStore({ stateFile: path }); await final.load();
+    assert.equal(final.list("owner").length, 2);
+    assert.throws(() => loadTaskPairKey({ vault: restartedVault, tasks: final, tenantId: "owner", peerId: "b" }), /unavailable/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

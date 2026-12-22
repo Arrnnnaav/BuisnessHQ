@@ -2,6 +2,12 @@
 
 A local-first AI operating layer that learns how a company works, connects to its tools, executes routine business workflows through agents, and keeps the business owner in control of important decisions.
 
+**Current release:** local staging and controlled pilots. The executable application is a Node.js API with a React/Vite PWA and JSON persistence. PostgreSQL and native installer work are incomplete; the development phases and original stack comparison below describe the broader vision. For current delivered features, unresolved launch blockers and the UIBuilder connection, see [product review](docs/PRODUCT_REVIEW_2026-10-11.md), [delivery plan](docs/SHIP_PLAN.md), and [website integration](docs/UIBUILDER_INTEGRATION.md).
+
+Market comparison: [21 products, 17 GitHub projects, 58 feature gaps and recommended positioning](docs/COMPETITIVE_RESEARCH_2026-10-11.md).
+
+Current build: [2026-10-12 foundation changes, 41 passing selftest suites and remaining E2E release work](docs/BUILD_PROGRESS_2026-10-12.md).
+
 ## Vision
 
 The system should allow a non-technical owner to:
@@ -110,7 +116,7 @@ Extract printing schemas, skills, workflows, dashboard defaults, KPIs, onboardin
 | Vector Store | Qdrant/Chroma | Excellent for semantic search, integrates well with LLMs | Pinecone (cost), Weaviate (more complex setup) |
 | LLM | Ollama (local) + API fallbacks | Privacy, cost control, offline capability | Pure cloud APIs (privacy concerns, ongoing costs) |
 | Build System | pnpm/workspaces | Monorepo support, fast installs | Yarn (similar but pnpm preferred), Npx (workspace support less mature) |
-| Testing | Jest/Vitest | Excellent React/TS testing, fast | Cypress (overkill for unit), Playwright (E2E focused) |
+| Testing | Node assertions and native test runner | Executable selftests and watchable runtime tests | Chromium flows verified with Playwright CLI |
 
 ## ABizCreator Specific Features
 
@@ -161,7 +167,7 @@ npm start
 
 Open `http://127.0.0.1:4173`. The current local MVP includes the Home command center, Company Brain teaching, Needs You approvals, Apps & Features, GitHub repository registration, capability discovery, audit activity, persistent JSON state, and seeded ABizCreator data.
 
-### Run the complete Docker product
+### Run local staging with Docker
 
 ```bash
 docker compose up -d --build
@@ -169,17 +175,11 @@ docker compose up -d --build
 
 Open `http://localhost:4173`. On the first launch Docker downloads Qwen3 4B and EmbeddingGemma into a persistent Ollama volume. Business data, accounts, and the encrypted credential vault are kept in a separate persistent volume. Use `docker compose logs -f model-setup` to watch the first model download.
 
-Qwen3 4B is the only local generative model. If it is unavailable and the owner selected a non-private AI mode, BusinessOS can use the encrypted Gemini API key entered under **AI & Connections**. EmbeddingGemma is non-generative and is used only to index and retrieve Company Brain context.
+Qwen3 4B is the only local generative model. In a non-private AI mode, BusinessOS can route to a separately configured Gemini, NVIDIA, OpenRouter or OpenAI API key under **AI & Connections**. The OpenAI mode uses a customer's separately funded API account; [ChatGPT plan sign-in is not yet connected](docs/OPENAI_CUSTOMER_FUNDED_AI.md). A local failure can fall back only to the selected provider when that provider has its own key. EmbeddingGemma is non-generative and is used only to index and retrieve Company Brain context.
 
 The dashboard is an installable Progressive Web App. In Chrome or Edge, use the **Install desktop app** prompt to create a standalone desktop window and shortcut. See `apps/desktop/README.md`.
 
-1. Clone the repository
-2. Install dependencies: `pnpm install`
-3. Run the installer: `cd installer && node install.js`
-4. Launch BusinessOS: `pnpm dev` (or run the installed executable)
-5. Complete the onboarding wizard
-6. Connect your business data and tools
-7. Let the AI begin working while you maintain control through the "Needs You" inbox
+For source development, use Node.js 24 or newer and Python 3.12 for workbook operations. From `business-os`, run `npm ci`, then `npm run dev` to start both the API and dashboard development server. To serve the production bundle locally, run `npm run build` followed by `npm start`. Docker remains the route that also supplies Ollama and models. A Windows desktop installer can be built for review; it is not yet approved for customer distribution. See the [desktop release plan](docs/DESKTOP_RELEASE_PLAN.md).
 
 ## License
 

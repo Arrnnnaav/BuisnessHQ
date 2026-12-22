@@ -1,0 +1,27 @@
+{
+  "id": "manufacturing",
+  "name": "Manufacturing & B2B",
+  "version": "1.0.0",
+  "kind": "onboarding",
+  "industry": "Manufacturing and B2B",
+  "goals": [
+    "Increase qualified B2B enquiries",
+    "Improve specification accuracy"
+  ],
+  "checklist": [
+    "Verify capabilities, tolerances and certifications",
+    "Document minimum order quantities and lead times",
+    "Confirm technical document and case-study publication rights"
+  ],
+  "templates": [
+    {
+      "title": "Qualify a specification request",
+      "detail": "Confirm dimensions, materials, quantities, tolerances and required delivery date."
+    },
+    {
+      "title": "Prepare a B2B quotation",
+      "detail": "Link the verified specification revision, exclusions and owner-approved prices."
+    }
+  ],
+  "externalEffects": false
+}

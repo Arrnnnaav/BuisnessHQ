@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const root = await mkdtemp(join(tmpdir(), "businessos-lock-"));
+const cwd = resolve(import.meta.dirname, "..");
+const env = { ...process.env, BUSINESSOS_LOCK_TEST_ROOT: root };
+const importLock = 'import { acquireDataRootLock } from "./core/storage/data-root-lock.mjs";';
+const acquire = 'acquireDataRootLock(process.env.BUSINESSOS_LOCK_TEST_ROOT);';
+const first = spawn(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}process.stdin.once("data", () => process.exit(0));process.stdin.resume();console.log("ready");`], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+try {
+  const [ready] = await once(first.stdout, "data");
+  assert.equal(ready.toString().trim(), "ready");
+  const second = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(second.status, 1);
+  assert.match(second.stderr, /data directory is already in use/);
+  const stopped = once(first, "exit");
+  assert.equal(first.kill("SIGKILL"), true);
+  await stopped;
+  const recovered = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(recovered.status, 0, recovered.stderr);
+  const normal = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(normal.status, 0, normal.stderr);
+  const guard = join(root, ".businessos.lock-recovery");
+  await mkdir(guard);
+  await writeFile(join(guard, "owner"), `${process.pid}:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa`);
+  const activeGuard = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(activeGuard.status, 1);
+  assert.match(activeGuard.stderr, /lock is being checked/);
+  await writeFile(join(guard, "owner"), "999999:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+  const crashedGuard = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(crashedGuard.status, 0, crashedGuard.stderr);
+  await mkdir(guard);
+  const old = new Date(Date.now() - 120_000);
+  await utimes(guard, old, old);
+  const emptyGuard = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(emptyGuard.status, 0, emptyGuard.stderr);
+  await mkdir(guard);
+  await writeFile(join(guard, "owner"), "123:");
+  await utimes(guard, old, old);
+  const partialGuard = spawnSync(process.execPath, ["--input-type=module", "-e", `${importLock}${acquire}`], { cwd, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(partialGuard.status, 0, partialGuard.stderr);
+  console.log("data root lock self-test passed (exclusive ownership; crashed and incomplete guard recovery)");
+} finally {
+  if (first.exitCode === null) first.kill();
+  await rm(root, { recursive: true, force: true });
+}

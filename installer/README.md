@@ -1,5 +1,7 @@
 # BusinessOS Installer
 
+**Status: design only.** There is no `install.js` or packaged native installer in this directory. Use the local Docker/PWA instructions in the main README. The wizard and hardware setup described below are future work.
+
 This directory contains the installation system for BusinessOS, designed to provide a simple, wizard-based installation experience for non-technical business owners.
 
 ## Installation Philosophy

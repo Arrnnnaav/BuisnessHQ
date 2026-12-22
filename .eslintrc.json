@@ -1,6 +1,8 @@
 {
   "ignorePatterns": [
+    "dist-desktop/",
     "apps/dashboard/dist/",
+    "apps/dashboard/public/ort/",
     "apps/dashboard/legacy/",
     "plugins/pricing_agent/.venv/",
     "plugins/pricing_agent/vendor/"
@@ -17,7 +19,9 @@
       "jsx": true
     }
   },
-  "extends": ["eslint:recommended"],
+  "extends": [
+    "eslint:recommended"
+  ],
   "rules": {
     "no-unused-vars": "off"
   }

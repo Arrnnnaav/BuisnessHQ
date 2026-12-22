@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AuthService } from "../core/auth/auth-service.mjs";
+import { CredentialVault } from "../core/security/credential-vault.mjs";
+import { TenantStore } from "../core/data/tenant-store.mjs";
+import { TaskStore } from "../core/tasks/task-store.mjs";
+import { CustomerWorkStore } from "../core/data/customer-work-store.mjs";
+import { LedgerStore } from "../core/accounting/ledger-store.mjs";
+import { storeCustomerPair } from "../core/sync/customer-pair-key-store.mjs";
+import { storeTaskPair } from "../core/sync/pair-key-store.mjs";
+import { cancelPairInvitation } from "../core/sync/task-pair-workflow.mjs";
+import { backupRuntime, restoreRuntime } from "../core/storage/runtime-backup.mjs";
+import { acquireDataRootLock } from "../core/storage/data-root-lock.mjs";
+
+const root = await mkdtemp(join(tmpdir(), "businessos-backup-"));
+const password = "synthetic-backup-password-123";
+try {
+  const source = join(root, "data"); await mkdir(source);
+  const auth = new AuthService({ stateFile: join(source, "auth.json") }); await auth.load();
+  const account = await auth.register({ name: "Backup owner", email: "backup@example.test", password });
+  const tenants = new TenantStore({ stateFile: join(source, "tenants.json") }); await tenants.load();
+  await tenants.updateProfile(account.user, { businessName: "Backup business", externalWritesEnabled: true });
+  const vault = new CredentialVault({ stateFile: join(source, "vault.json"), keyFile: join(source, ".vault-key") }); await vault.load();
+  await vault.set(account.user.id, "email", "synthetic-secret");
+  const tasks = new TaskStore({ stateFile: join(source, "tasks.json") }); await tasks.load();
+  await tasks.create(account.user.id, { title: "Preserve this task" });
+  await storeTaskPair({ vault, tasks, tenantId: account.user.id, deviceId: "device-a", peerId: "device-b", base: tasks.list(account.user.id), key: randomBytes(32) });
+  const canceledChallenge = randomBytes(32).toString("hex");
+  await storeTaskPair({ vault, tasks, tenantId: account.user.id, deviceId: "device-a", peerId: "device-d", base: tasks.list(account.user.id), key: randomBytes(32), pendingInvitation: { request: { challenge: canceledChallenge, expiresAt: Date.now() + 60_000 } } });
+  await cancelPairInvitation({ vault, tasks, tenantId: account.user.id, peerId: "device-d", expectedChallenge: canceledChallenge });
+  assert.equal(JSON.parse(await readFile(join(source, "tasks.json"), "utf8")).canceledSyncInvitations.length, 1);
+  await tasks.issueSyncChallenge(account.user.id, "device-c");
+  const customers = new CustomerWorkStore({ stateFile: join(source, "customer-work.json") });
+  await customers.create(account.user.id, "contacts", { name: "Backup customer" });
+  await storeCustomerPair({ vault, customers, tenantId: account.user.id, deviceId: "device-a", peerId: "device-b", key: randomBytes(32) });
+  await customers.issueCustomerSyncChallenge("other-owner", "device-b");
+  const ledger = new LedgerStore({ stateFile: join(source, "ledger.json") }); await ledger.load();
+  const initializedLedger = await ledger.initialize(account.user.id, { functionalCurrency: "INR", accounts: [{ code: "1000", name: "Cash", type: "asset" }, { code: "4000", name: "Sales", type: "revenue" }] });
+  await ledger.post(account.user.id, { accountingDate: "2026-11-26", description: "Backup sale", sourceReference: "sale:backup", idempotencyKey: "sale:backup", lines: [{ accountId: initializedLedger.accounts[0].id, side: "debit", amountMinor: 9900 }, { accountId: initializedLedger.accounts[1].id, side: "credit", amountMinor: 9900 }] });
+  await mkdir(join(source, "artifacts")); const binary = Buffer.from([0, 255, 123, 0]); await writeFile(join(source, "artifacts", "file.bin"), binary);
+  const output = join(root, "backup.bos");
+  const release = acquireDataRootLock(source);
+  try { await assert.rejects(backupRuntime({ dataRoot: source, output, password }), /already in use/); }
+  finally { release(); }
+  await assert.rejects(readFile(output), { code: "ENOENT" });
+  // A downloaded voice model is re-downloadable, larger than the backup limit, and skipped.
+  await mkdir(join(source, "models", "voice"), { recursive: true }); await writeFile(join(source, "models", "voice", "weights.onnx"), Buffer.alloc(70 * 1024 * 1024));
+  const backed = await backupRuntime({ dataRoot: source, output, password });
+  assert.equal(backed.files, 8);
+  const encrypted = await readFile(output); assert.equal(encrypted.includes(Buffer.from("synthetic-secret")), false);
+  const recovered = join(root, "recovered"); const restoreResult = await restoreRuntime({ input: output, dataRoot: recovered, password });
+  assert.equal(restoreResult.syncPairsCleared, 2);
+  assert.ok(Array.isArray(JSON.parse(await readFile(join(recovered, "customer-work.json"), "utf8"))));
+  const restoredCustomers = new CustomerWorkStore({ stateFile: join(recovered, "customer-work.json") }); await restoredCustomers.load();
+  assert.equal(restoredCustomers.pendingCustomerSyncChallenge("other-owner"), null);
+  assert.equal(restoredCustomers.list(account.user.id, "contacts")[0].name, "Backup customer");
+  await assert.rejects(restoredCustomers.receiveCustomerSyncPacket(account.user.id, { peerId: "device-b", key: randomBytes(32), packet: {}, reviewToken: "x" }), /pairing not found/);
+  assert.ok(Array.isArray(JSON.parse(await readFile(join(recovered, "tasks.json"), "utf8"))));
+  const restoredTasks = new TaskStore({ stateFile: join(recovered, "tasks.json") }); await restoredTasks.load();
+  assert.equal(restoredTasks.list(account.user.id)[0].title, "Preserve this task");
+  await assert.rejects(restoredTasks.acceptSyncSnapshot(account.user.id, "device-b", randomBytes(32), {}, []), /pairing not found/);
+  assert.deepEqual(await readFile(join(recovered, "artifacts", "file.bin")), binary);
+  const restoredLedger = new LedgerStore({ stateFile: join(recovered, "ledger.json") }); await restoredLedger.load();
+  assert.equal(restoredLedger.trialBalance(account.user.id).totalDebitsMinor, 9900);
+  assert.equal(restoredLedger.verifyIntegrity(account.user.id).valid, true);
+  const restoredVault = new CredentialVault({ stateFile: join(recovered, "vault.json"), keyFile: join(recovered, ".vault-key") }); await restoredVault.load();
+  assert.equal(restoredVault.get(account.user.id, "email"), "synthetic-secret");
+  assert.equal(Object.keys(restoredVault.entries).some((entry) => entry.includes(":task_sync_")), false);
+  assert.equal(Object.keys(restoredVault.entries).some((entry) => entry.includes(":customer_sync_")), false);
+  const restoredAuth = new AuthService({ stateFile: join(recovered, "auth.json") }); await restoredAuth.load();
+  assert.equal(restoredAuth.authenticate(account.session.token), null, "Restore must not resurrect revoked bearer sessions");
+  assert.equal((await restoredAuth.login({ email: account.user.email, password })).user.id, account.user.id);
+  const restoredTenants = new TenantStore({ stateFile: join(recovered, "tenants.json") }); await restoredTenants.load();
+  const restoredProfile = (await restoredTenants.get(account.user)).profile;
+  assert.equal(restoredProfile.businessName, "Backup business");
+  assert.equal(restoredProfile.externalWritesEnabled, false, "Restore must pause external writes");
+  await assert.rejects(restoreRuntime({ input: output, dataRoot: recovered, password }), { code: "EEXIST" });
+  const emptyDestination = join(root, "already-empty"); await mkdir(emptyDestination);
+  await assert.rejects(restoreRuntime({ input: output, dataRoot: emptyDestination, password }), { code: "EEXIST" });
+  const failed = join(root, "failed");
+  await assert.rejects(restoreRuntime({ input: output, dataRoot: failed, password: "incorrect-password-123" }), /authentication/);
+  await assert.rejects(readFile(join(failed, "auth.json")), { code: "ENOENT" });
+  encrypted[encrypted.length - 1] ^= 1; const damaged = join(root, "damaged.bos"); await writeFile(damaged, encrypted);
+  await assert.rejects(restoreRuntime({ input: damaged, dataRoot: failed, password }), /authentication/);
+  await assert.rejects(backupRuntime({ dataRoot: source, output, password }), { code: "EEXIST" });
+  await assert.rejects(backupRuntime({ dataRoot: source, output: join(source, "backup.bos"), password }), /outside/);
+  await assert.rejects(backupRuntime({ dataRoot: source, output: join(root, "short.bos"), password: "short" }), /password/);
+  const hostile = async (files, suffix) => {
+    const magic = Buffer.from("BOSBACK1"), salt = randomBytes(16), iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", scryptSync(password, salt, 32), iv); cipher.setAAD(magic);
+    const content = Buffer.concat([cipher.update(gzipSync(Buffer.from(JSON.stringify({ version: 1, files })))), cipher.final()]);
+    const path = join(root, `${suffix}.bos`); await writeFile(path, Buffer.concat([magic, salt, iv, cipher.getAuthTag(), content])); return path;
+  };
+  const partial = join(root, "partial");
+  await assert.rejects(restoreRuntime({ input: await hostile([{ path: "first.json", data: Buffer.from("ok").toString("base64") }, { path: "auth.json", data: Buffer.from("{").toString("base64") }], "partial"), dataRoot: partial, password }), SyntaxError);
+  assert.equal((await readdir(root)).some((name) => name.startsWith(".partial-restore-")), false);
+  await assert.rejects(readFile(join(partial, "first.json")), { code: "ENOENT" });
+  for (const [index, files] of [[{ path: "../outside", data: "" }], [{ path: "CON.txt", data: "" }], [{ path: "a", data: "" }, { path: "A", data: "" }], [{ path: "bad", data: "AB==" }], [{ path: "parent", data: "" }, { path: "parent/file", data: "" }]].entries()) {
+    const destination = join(root, `hostile-restore-${index}`);
+    await assert.rejects(restoreRuntime({ input: await hostile(files, `hostile-${index}`), dataRoot: destination, password }));
+    await assert.rejects(readFile(join(destination, "parent")), { code: "ENOENT" });
+  }
+  const uppercaseRoot = join(root, "uppercase-auth");
+  await restoreRuntime({ input: await hostile([{ path: "AUTH.JSON", data: Buffer.from(JSON.stringify({ users: [], sessions: [{ tokenHash: "revoked" }] })).toString("base64") }], "uppercase-auth"), dataRoot: uppercaseRoot, password });
+  assert.deepEqual(JSON.parse(await readFile(join(uppercaseRoot, "AUTH.JSON"), "utf8")).sessions, []);
+  const invalidCustomerRoot = join(root, "invalid-customer");
+  await assert.rejects(restoreRuntime({ input: await hostile([{ path: "CUSTOMER-WORK.JSON", data: Buffer.from(JSON.stringify({ version: 2, records: [], syncPairs: "bad" })).toString("base64") }], "invalid-customer"), dataRoot: invalidCustomerRoot, password }), /Invalid customer work state/);
+  await assert.rejects(readFile(join(invalidCustomerRoot, "CUSTOMER-WORK.JSON")), { code: "ENOENT" });
+  if (process.platform !== "win32") {
+    await symlink(output, join(source, "link"));
+    await assert.rejects(backupRuntime({ dataRoot: source, output: join(root, "link.bos"), password }), /symbolic/);
+    await rm(join(source, "link"));
+  }
+  const alias = join(root, "workspace-alias"); await symlink(source, alias, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(backupRuntime({ dataRoot: source, output: join(alias, "nested", "backup.bos"), password }), /outside/);
+  await assert.rejects(readFile(join(source, "nested", "backup.bos")), { code: "ENOENT" });
+  console.log("runtime backup self-test passed (encrypted archive, vault recovery, binary data, session revocation, tamper rejection, no overwrite)");
+} finally { await rm(root, { recursive: true, force: true }); }

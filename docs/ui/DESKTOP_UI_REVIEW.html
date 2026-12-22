@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317303a'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-size='20' fill='white'%3EB%3C/text%3E%3C/svg%3E">
+  <title>BusinessOS desktop UI review</title>
+  <style>
+    :root { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; color: #17303a; background: #e4e9e9; font-size: 16px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button { font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 3px solid #318eaa; outline-offset: 3px; }
+    .review-bar { min-height: 62px; padding: 10px clamp(16px, 3vw, 44px); display: flex; align-items: center; justify-content: space-between; gap: 18px; background: #e4e9e9; color: #26414a; }
+    .review-bar strong { display: block; font-size: 14px; }
+    .review-bar small { display: block; font-size: 12px; color: #526973; }
+    .review-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .review-controls button { border: 1px solid #b9c9cc; background: transparent; color: #17303a; padding: 7px 12px; border-radius: 8px; font-size: 13px; }
+    .review-controls button[aria-pressed="true"] { background: #17303a; border-color: #17303a; color: white; }
+    .sample-note { padding: 8px 16px; background: #fff6de; color: #5d4a18; font-size: 12px; text-align: center; }
+    .app { --ink: #17303a; --muted: #526973; --line: #d7e2e4; --canvas: #f3f6f6; --surface: #fff; --nav: #eaf0f0; --accent: #075f78; --active: #dae9ec; display: flex; min-height: calc(100dvh - 92px); background: var(--canvas); color: var(--ink); }
+    .nav { width: 252px; flex: none; padding: 26px 13px 20px; background: var(--nav); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 12px 30px; }
+    .brand-mark { width: 31px; height: 31px; border-radius: 8px; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: 15px; font-weight: 750; }
+    .brand b { font-size: 16px; letter-spacing: -.04em; }
+    .brand small { display: block; color: var(--muted); font-size: 11px; }
+    .nav-group { margin-bottom: 23px; }
+    .nav-group p { margin: 0 10px 8px; color: var(--muted); font-size: 11px; font-weight: 650; }
+    .nav-item { min-height: 38px; display: flex; align-items: center; padding: 7px 11px; margin: 2px 0; border-radius: 8px; color: var(--muted); font-size: 13px; }
+    .nav-item.current { background: var(--active); color: var(--accent); font-weight: 650; box-shadow: inset 3px 0 var(--accent); }
+    .nav-bottom { margin-top: auto; padding: 14px 11px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .workspace { width: min(100%, 1340px); padding: 34px clamp(22px, 3.5vw, 56px) 80px; margin: 0 auto 0 0; }
+    .heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+    .heading p { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
+    .heading h1 { margin: 0; font-size: clamp(30px, 3vw, 38px); letter-spacing: -.06em; line-height: 1.1; font-weight: 680; }
+    .heading .date { color: var(--muted); font-size: 13px; }
+    .summary { margin: 0 0 23px; color: #344d56; font-size: 15px; }
+    .dashboard { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(270px, .85fr); gap: 21px; align-items: start; }
+    .primary, .rail { display: grid; gap: 20px; min-width: 0; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+    .panel.review { border-left: 5px solid var(--accent); }
+    .panel-head { display: flex; align-items: end; justify-content: space-between; gap: 14px; padding: 22px 24px 16px; }
+    .panel-head p { margin: 0 0 5px; color: var(--muted); font-size: 11px; font-weight: 650; }
+    .panel-head h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; font-weight: 650; }
+    .panel-head h2 em { font-size: 13px; font-style: normal; color: var(--muted); font-weight: 550; padding-left: 3px; }
+    .text-action { border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 650; white-space: nowrap; padding: 5px 0; text-align: left; }
+    .text-action:hover { text-decoration: underline; }
+    .rows { margin: 0 24px 8px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+    .rows li { border-bottom: 1px solid var(--line); }
+    .row { width: 100%; min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 0; background: none; padding: 12px 0; color: var(--ink); text-align: left; }
+    .row:hover { background: #f5f9f9; }
+    .row:active { transform: scale(.995); }
+    .row strong { display: block; font-size: 14px; line-height: 1.35; font-weight: 630; }
+    .row small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .row .action { color: var(--accent); font-size: 13px; font-weight: 650; flex: none; }
+    .row .index { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; margin-right: 13px; }
+    .row-main { display: flex; align-items: baseline; }
+    .empty { padding: 23px 24px 28px; border-top: 1px solid var(--line); margin: 0 24px; }
+    .empty strong { font-size: 14px; }
+    .empty p { color: var(--muted); font-size: 13px; margin: 5px 0 0; }
+    .health-list { padding: 0 20px 8px; }
+    .health-row { min-height: 52px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+    .health-row span { color: var(--muted); }
+    .health-row b { font-size: 12px; font-weight: 650; text-align: right; }
+    .activity-list { margin: 0; padding: 0 20px 14px; list-style: none; }
+    .activity-list li { border-top: 1px solid var(--line); padding: 12px 0; }
+    .activity-list b { display: block; font-size: 13px; font-weight: 600; }
+    .activity-list small { color: var(--muted); font-size: 12px; }
+    .help { position: fixed; right: 24px; bottom: 20px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; min-height: 44px; padding: 0 18px; font-size: 13px; font-weight: 650; box-shadow: 0 8px 24px #17303a30; }
+    .help:hover { filter: brightness(.9); }
+    dialog { width: min(440px, calc(100vw - 28px)); border: 1px solid #bdcdd0; border-radius: 16px; padding: 25px; color: #17303a; box-shadow: 0 24px 70px #17303a44; }
+    dialog::backdrop { background: #17303a77; }
+    dialog h2 { margin: 0 0 10px; font-size: 23px; letter-spacing: -.04em; }
+    dialog p { line-height: 1.55; color: #526973; }
+    dialog .dialog-actions { display: flex; justify-content: flex-end; margin-top: 24px; }
+    dialog button { border: 0; border-radius: 7px; background: #075f78; color: white; min-height: 42px; padding: 0 16px; }
+    .hidden { display: none !important; }
+    /* Direction B keeps the same factual content but makes the pending decision the canvas. */
+    .app[data-concept="focus"] { --canvas: #f5f1e9; --surface: #fffefa; --nav: #172c31; --ink: #192e32; --muted: #596b6b; --line: #deded5; --accent: #176655; --active: #294c4c; }
+    .app[data-concept="focus"] .nav { width: 188px; padding: 24px 10px; background: var(--nav); color: #ecf1ec; }
+    .app[data-concept="focus"] .brand { padding: 0 9px 26px; }
+    .app[data-concept="focus"] .brand-mark { background: #d9f0e4; color: #173831; }
+    .app[data-concept="focus"] .brand small, .app[data-concept="focus"] .nav-group p, .app[data-concept="focus"] .nav-bottom { color: #a9c5bf; }
+    .app[data-concept="focus"] .nav-item { color: #cfddda; font-size: 12px; padding: 9px 11px; }
+    .app[data-concept="focus"] .nav-item.current { color: #fff; box-shadow: none; }
+    .app[data-concept="focus"] .workspace { max-width: 1220px; padding-top: 42px; }
+    .app[data-concept="focus"] .heading { margin-bottom: 28px; }
+    .app[data-concept="focus"] .heading h1 { font-size: clamp(36px, 4vw, 48px); }
+    .app[data-concept="focus"] .summary { font-size: 16px; margin-bottom: 28px; }
+    .app[data-concept="focus"] .dashboard { display: block; }
+    .app[data-concept="focus"] .primary { display: contents; }
+    .app[data-concept="focus"] .panel { border-radius: 7px; }
+    .app[data-concept="focus"] .panel.review { margin-bottom: 20px; border-left: 0; border-top: 5px solid var(--accent); }
+    .app[data-concept="focus"] .panel.review .panel-head { padding: 26px 29px 22px; }
+    .app[data-concept="focus"] .panel.review h2 { font-size: 26px; }
+    .app[data-concept="focus"] .panel.review .rows { margin: 0 29px 15px; }
+    .app[data-concept="focus"] .panel.review .row { min-height: 84px; }
+    .app[data-concept="focus"] .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 20px; }
+    .app[data-concept="focus"] .help { background: #176655; }
+    @media (max-width: 1020px) { .dashboard { grid-template-columns: 1fr; } .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 720px) {
+      .review-bar { align-items: start; flex-direction: column; }
+      .app, .app[data-concept="focus"] { display: block; }
+      .nav, .app[data-concept="focus"] .nav { width: 100%; display: block; padding: 8px 12px; overflow-x: auto; white-space: nowrap; }
+      .brand, .nav-group p, .nav-bottom, .app[data-concept="focus"] .brand { display: none; }
+      .nav-group { display: inline-flex; margin: 0 10px 0 0; gap: 3px; }
+      .nav-item, .app[data-concept="focus"] .nav-item { display: inline-flex; width: auto; min-height: 44px; padding: 8px 10px; font-size: 12px; }
+      .workspace, .app[data-concept="focus"] .workspace { padding: 27px 16px 90px; }
+      .heading { margin-bottom: 22px; }
+      .heading .date { display: none; }
+      .dashboard, .rail, .app[data-concept="focus"] .rail { display: grid; grid-template-columns: 1fr; }
+      .panel-head, .app[data-concept="focus"] .panel.review .panel-head { padding: 18px 18px 13px; }
+      .app[data-concept="focus"] .panel.review h2 { font-size: 20px; }
+      .rows, .app[data-concept="focus"] .panel.review .rows { margin: 0 18px 8px; }
+      .row { min-height: 68px; }
+      .health-list, .activity-list { padding-left: 18px; padding-right: 18px; }
+      .help { right: 12px; bottom: 12px; }
+    }
+    @media (prefers-reduced-motion: no-preference) { .row, .help, .text-action { transition: background-color 120ms ease, color 120ms ease, transform 120ms ease; } }
+  </style>
+</head>
+<body>
+  <div class="review-bar">
+    <div><strong>BusinessOS desktop UI review</strong><small>Two visual directions using the same sample workspace</small></div>
+    <div class="review-controls" aria-label="Review controls">
+      <button type="button" data-concept-button="ledger" aria-pressed="true">A · Daily ledger</button>
+      <button type="button" data-concept-button="focus" aria-pressed="false">B · Focus canvas</button>
+      <button type="button" id="state-toggle" aria-pressed="false">Show empty state</button>
+    </div>
+  </div>
+  <div class="sample-note">Visual prototype with sample data. No account, provider or publishing action is connected.</div>
+  <div class="app" id="app" data-concept="ledger">
+    <nav class="nav" aria-label="Example application navigation">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">B</span><span class="brand-label"><b>BusinessOS</b><small>Your daily workspace</small></span></div>
+      <div class="nav-group"><p>Core</p><span class="nav-item current" aria-current="page">Today</span><span class="nav-item">Company Brain</span><span class="nav-item">Needs You</span><span class="nav-item">Ask BusinessOS</span><span class="nav-item">Tasks</span></div>
+      <div class="nav-group"><p>Growth apps</p><span class="nav-item">Explore apps</span></div>
+      <div class="nav-group"><p>Platform</p><span class="nav-item">Connections</span><span class="nav-item">Activity</span><span class="nav-item">Settings</span></div>
+      <div class="nav-bottom">Sample workspace</div>
+    </nav>
+    <main class="workspace">
+      <header class="heading"><div><p>Workspace</p><h1>Today</h1></div><span class="date">A clear view of what needs you</span></header>
+      <p class="summary" id="summary">2 decisions waiting for your review. 3 open tasks on your list.</p>
+      <div class="dashboard">
+        <div class="primary">
+          <section class="panel review" aria-labelledby="review-title">
+            <div class="panel-head"><div><p>Decisions</p><h2 id="review-title">Needs your review <em id="review-count">2</em></h2></div><button class="text-action" type="button" data-open="Needs You">Open review queue</button></div>
+            <ol class="rows" id="review-rows">
+              <li><button class="row" type="button" data-open="Needs You"><span class="row-main"><span class="index">01</span><span><strong>Review a proposed service FAQ update</strong><small>Website change requires your approval</small></span></span><span class="action">Review</span></button></li>
+              <li><button class="row" type="button" data-open="Needs You"><span class="row-main"><span class="index">02</span><span><strong>Review this week’s business post</strong><small>Public post requires your approval</small></span></span><span class="action">Review</span></button></li>
+            </ol>
+            <div class="empty hidden" id="review-empty"><strong>All clear</strong><p>New proposals will wait here until you review them.</p></div>
+          </section>
+          <section class="panel" aria-labelledby="tasks-title">
+            <div class="panel-head"><div><p>Your work</p><h2 id="tasks-title">Next on your list</h2></div><button class="text-action" type="button" data-open="Tasks">View all tasks</button></div>
+            <ul class="rows" id="task-rows">
+              <li><button class="row" type="button" data-open="Tasks"><span><strong>Confirm opening hours for the business profile</strong><small>Added by you</small></span><span class="action">Open</span></button></li>
+              <li><button class="row" type="button" data-open="Tasks"><span><strong>Check the new contact request</strong><small>Suggested task</small></span><span class="action">Open</span></button></li>
+              <li><button class="row" type="button" data-open="Tasks"><span><strong>Review website audit findings</strong><small>Suggested task</small></span><span class="action">Open</span></button></li>
+            </ul>
+            <div class="empty hidden" id="tasks-empty"><strong>No open tasks</strong><p>Add work for yourself or review suggestions from your apps.</p></div>
+          </section>
+        </div>
+        <div class="rail">
+          <section class="panel" aria-labelledby="health-title"><div class="panel-head"><div><p>Foundation</p><h2 id="health-title">Business health</h2></div></div><div class="health-list"><div class="health-row"><span>Business profile</span><b>Finish setup</b></div><div class="health-row"><span>Verified knowledge</span><b>4 facts</b></div><div class="health-row"><span>AI connection</span><b>Needs setup</b></div></div></section>
+          <section class="panel" aria-labelledby="activity-title"><div class="panel-head"><div><p>Record</p><h2 id="activity-title">Recent activity</h2></div><button class="text-action" type="button" data-open="Activity">View all</button></div><ul class="activity-list"><li><b>Business fact verified</b><small>Today</small></li><li><b>Website audit completed</b><small>Yesterday</small></li></ul></section>
+        </div>
+      </div>
+    </main>
+    <button class="help" type="button" data-open="Guide">Help</button>
+  </div>
+  <dialog id="demo-dialog" aria-labelledby="dialog-title"><h2 id="dialog-title">Visual review only</h2><p id="dialog-copy"></p><div class="dialog-actions"><button type="button" id="dialog-close">Close</button></div></dialog>
+  <script>
+    const app = document.getElementById('app');
+    const summary = document.getElementById('summary');
+    const dialog = document.getElementById('demo-dialog');
+    document.querySelectorAll('[data-concept-button]').forEach(button => button.addEventListener('click', () => {
+      app.dataset.concept = button.dataset.conceptButton;
+      document.querySelectorAll('[data-concept-button]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    }));
+    document.getElementById('state-toggle').addEventListener('click', event => {
+      const empty = event.currentTarget.getAttribute('aria-pressed') !== 'true';
+      event.currentTarget.setAttribute('aria-pressed', String(empty));
+      event.currentTarget.textContent = empty ? 'Show sample work' : 'Show empty state';
+      document.getElementById('review-rows').classList.toggle('hidden', empty);
+      document.getElementById('task-rows').classList.toggle('hidden', empty);
+      document.getElementById('review-empty').classList.toggle('hidden', !empty);
+      document.getElementById('tasks-empty').classList.toggle('hidden', !empty);
+      document.getElementById('review-count').textContent = empty ? '0' : '2';
+      summary.textContent = empty ? 'No decisions are waiting for you. Your task list is clear.' : '2 decisions waiting for your review. 3 open tasks on your list.';
+    });
+    document.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => {
+      document.getElementById('dialog-copy').textContent = `In BusinessOS, this opens ${button.dataset.open}. This offline HTML only demonstrates the desktop UI.`;
+      dialog.showModal();
+    }));
+    document.getElementById('dialog-close').addEventListener('click', () => dialog.close());
+  </script>
+</body>
+</html>

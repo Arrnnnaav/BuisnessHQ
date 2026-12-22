@@ -1,0 +1,27 @@
+{
+  "id": "hospitality",
+  "name": "Restaurants & Hospitality",
+  "version": "1.0.0",
+  "kind": "onboarding",
+  "industry": "Hospitality",
+  "goals": [
+    "Increase direct enquiries",
+    "Keep menus and opening hours accurate"
+  ],
+  "checklist": [
+    "Verify menu, availability and opening hours",
+    "Document booking and cancellation policy",
+    "Have the owner verify allergen and accessibility information"
+  ],
+  "templates": [
+    {
+      "title": "Review public menu information",
+      "detail": "Confirm item availability and prices; ask the owner to verify allergen information."
+    },
+    {
+      "title": "Handle a booking enquiry",
+      "detail": "Confirm date, party size, availability and the customer-approved contact method."
+    }
+  ],
+  "externalEffects": false
+}

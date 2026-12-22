@@ -22,6 +22,14 @@ const CATEGORY_LABELS = {
   uncategorized: "Other",
 };
 
+const record = (value) => value && typeof value === "object" && !Array.isArray(value);
+const optionalText = (value) => value == null || typeof value === "string";
+const textList = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
+const validApp = (app, remote = false) => record(app) && typeof app.id === "string" && typeof app.name === "string" && optionalText(app.description) && optionalText(app.category) && optionalText(app.version) && optionalText(app.installedVersion) && (remote && app.dependencies == null || textList(app.dependencies)) && (app.readiness == null || record(app.readiness) && optionalText(app.readiness.label) && optionalText(app.readiness.limitation));
+const validPackage = (item) => record(item) && typeof item.id === "string" && typeof item.type === "string" && optionalText(item.version) && optionalText(item.note) && (item.capabilities == null || textList(item.capabilities));
+const validInstalledPackage = (item) => record(item) && typeof item.id === "string" && typeof item.type === "string" && optionalText(item.version) && optionalText(item.state);
+const validList = (value, validate) => Array.isArray(value) && value.every((item) => validate(item));
+
 function AppCard({ app, busy, onInstall, onUpdate }) {
   const readiness = app.readiness ?? { label: app.remote ? "Signed release" : "Planned", installable: app.remote === true };
   return (
@@ -60,14 +68,24 @@ export function MarketplacePage({ navigation }) {
   const [apps, setApps] = useState([]);
   const [packages, setPackages] = useState([]);
   const [installedPackages, setInstalledPackages] = useState([]);
+  const [installedKnown, setInstalledKnown] = useState(false);
   const [tab, setTab] = useState("discover");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
+  const [partial, setPartial] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
     try {
-      const [bundled, remote, packageCatalog, installed] = await Promise.all([api.apps(), api.controlPlaneMarketplace().catch(() => []), api.marketplacePackages().catch(() => []), api.installedPackages().catch(() => [])]);
+      const [bundledResult, ...optional] = await Promise.allSettled([api.apps(), api.controlPlaneMarketplace(), api.marketplacePackages(), api.installedPackages()]);
+      if (bundledResult.status !== "fulfilled") throw bundledResult.reason;
+      const bundled = bundledResult.value;
+      if (!validList(bundled, validApp)) throw new Error("Marketplace app list was incomplete.");
+      const validators = [(app) => validApp(app, true), validPackage, validInstalledPackage];
+      const available = optional.map((result, index) => result.status === "fulfilled" && validList(result.value, validators[index]));
+      const [remote, packageCatalog, installed] = optional.map((result, index) => available[index] ? result.value : []);
+      setPartial(available.some((item) => !item));
+      setInstalledKnown(available[2]);
       setApps([...bundled, ...remote.map((app) => ({ ...app, remote: true, installed: false, dependencies: app.dependencies ?? [] }))]); setError(null);
       setPackages(packageCatalog);
       setInstalledPackages(installed);
@@ -120,9 +138,10 @@ export function MarketplacePage({ navigation }) {
         ))}
       </div>
 
-      {error && <p className="auth-error" role="alert">{error.message}</p>}
+      {error && <p className="auth-error" role="alert">{error.message} <button className="link-btn" type="button" onClick={() => { setLoading(true); reload(); }}>Retry marketplace</button></p>}
+      {!error && partial && <p className="auth-error" role="alert">Some marketplace information is unavailable. The list may be incomplete. <button className="link-btn" type="button" onClick={() => { setLoading(true); reload(); }}>Retry marketplace</button></p>}
 
-      {shown.length === 0 && (
+      {!error && !partial && shown.length === 0 && (
         <p className="notice">
           {tab === "updates" ? "Everything is up to date."
             : tab === "installed" ? "You have not added any apps yet."
@@ -141,7 +160,8 @@ export function MarketplacePage({ navigation }) {
           </div>
         </section>
       ))}
-      {packages.length > 0 && <section className="section"><h2>Agents, skills & connectors</h2><p className="muted">These first-party packages are reviewed building blocks. They become useful only through approved BusinessOS plugins and workflows.</p><div className="app-list">{packages.map((item) => { const installed = installedPackages.find((entry) => entry.type === item.type && entry.id === item.id); const updateAvailable = installed && installed.version !== item.version; return <div className="card market-card" key={`${item.type}-${item.id}`}><div><b>{item.id}</b><p className="muted">{item.type} · v{installed?.version ?? item.version} · {(item.capabilities || []).join(", ")}</p><small className="muted">{item.note}</small></div>{installed ? <><span className={`badge badge-${installed.state === "enabled" ? "ok" : "off"}`}>{updateAvailable ? `v${item.version} available` : installed.state}</span>{updateAvailable && <button className="btn btn-primary" disabled={!item.installable} onClick={() => act(`${item.type}-${item.id}`, () => api.installPackage(item.type, item.id))}>Update</button>}<button className="btn" onClick={() => act(`${item.type}-${item.id}`, () => api.setPackageState(item.type, item.id, installed.state === "enabled" ? "disabled" : "enabled"))}>{installed.state === "enabled" ? "Disable" : "Enable"}</button></> : <button className="btn btn-primary" disabled={!item.installable} onClick={() => act(`${item.type}-${item.id}`, () => api.installPackage(item.type, item.id))}>{item.installable ? "Add package" : "Needs app"}</button>}</div>; })}</div></section>}
+      {packages.length > 0 && !installedKnown && <p className="notice">Package status unavailable</p>}
+      {packages.length > 0 && installedKnown && <section className="section"><h2>Agents, skills & connectors</h2><p className="muted">These first-party packages are reviewed building blocks. They become useful only through approved BusinessOS plugins and workflows.</p><div className="app-list">{packages.map((item) => { const installed = installedPackages.find((entry) => entry.type === item.type && entry.id === item.id); const updateAvailable = installed && installed.version !== item.version; return <div className="card market-card" key={`${item.type}-${item.id}`}><div><b>{item.id}</b><p className="muted">{item.type} · v{installed?.version ?? item.version} · {(item.capabilities || []).join(", ")}</p><small className="muted">{item.note}</small></div>{installed ? <><span className={`badge badge-${installed.state === "enabled" ? "ok" : "off"}`}>{updateAvailable ? `v${item.version} available` : installed.state}</span>{updateAvailable && <button className="btn btn-primary" disabled={!item.installable} onClick={() => act(`${item.type}-${item.id}`, () => api.installPackage(item.type, item.id))}>Update</button>}<button className="btn" onClick={() => act(`${item.type}-${item.id}`, () => api.setPackageState(item.type, item.id, installed.state === "enabled" ? "disabled" : "enabled"))}>{installed.state === "enabled" ? "Disable" : "Enable"}</button></> : <button className="btn btn-primary" disabled={!item.installable} onClick={() => act(`${item.type}-${item.id}`, () => api.installPackage(item.type, item.id))}>{item.installable ? "Add package" : "Needs app"}</button>}</div>; })}</div></section>}
     </div>
   );
 }

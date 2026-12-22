@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+test("experimental local API pairs two isolated workspaces and syncs a project", async () => {
+  const root = await mkdtemp(join(tmpdir(), "businessos-sync-api-")), rootA = join(root, "a"), rootB = join(root, "b");
+  const children = new Set();
+  async function start(dataRoot, enabled, desktop = true) {
+    const child = spawn(process.execPath, ["apps/server.mjs"], { env: { ...process.env, BUSINESSOS_DATA_ROOT: dataRoot, BUSINESSOS_STORAGE: "json", BUSINESSOS_DESKTOP_MODE: desktop ? "1" : "0", BUSINESSOS_EXPERIMENTAL_CUSTOMER_SYNC: enabled ? "1" : "0", HOST: "127.0.0.1", PORT: "0" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    children.add(child);
+    const origin = await new Promise((resolve, reject) => {
+      let output = "";
+      const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 15000);
+      child.stderr.on("data", (chunk) => { output += chunk; });
+      child.stdout.on("data", (chunk) => { output += chunk; const url = output.match(/BusinessOS dashboard: (http:\/\/127\.0\.0\.1:\d+)/)?.[1]; if (url) { clearTimeout(timer); resolve(url); } });
+      child.once("error", (error) => { clearTimeout(timer); reject(error); });
+      child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`Server exited: ${code}`)); });
+    });
+    return { child, origin };
+  }
+  async function stop(child) {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { child.kill(); reject(new Error("Server did not stop")); }, 10000);
+      child.once("exit", () => { clearTimeout(timer); resolve(); });
+      child.send({ type: "businessos.shutdown" }, (error) => { if (error) { clearTimeout(timer); reject(error); } });
+    });
+    children.delete(child);
+  }
+  const post = (origin, path, input, token) => fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(input), signal: AbortSignal.timeout(10000) });
+  const ok = async (response) => { const data = await response.json(); assert.equal(response.status, 200, JSON.stringify(data)); return data; };
+  try {
+    // Desktop mode allows one owner; create both tenants in server mode first.
+    let a = await start(rootA, false, false);
+    const registration = await post(a.origin, "/api/auth/register", { name: "Owner", email: "sync-owner@example.test", password: "synthetic-password-123" });
+    assert.equal(registration.status, 201);
+    const token = (await registration.json()).session.token;
+    const secondRegistration = await post(a.origin, "/api/auth/register", { name: "Other", email: "other-sync@example.test", password: "synthetic-password-123" });
+    assert.equal(secondRegistration.status, 201);
+    const otherToken = (await secondRegistration.json()).session.token;
+    await stop(a.child); a = await start(rootA, false);
+    assert.deepEqual(await (await fetch(`${a.origin}/api/customer-sync/capabilities`, { headers: { authorization: `Bearer ${token}` } })).json(), { experimental: false });
+    assert.equal((await post(a.origin, "/api/customer-sync/request", { peerId: "device-a", includeProjects: true }, token)).status, 404);
+    await stop(a.child); await cp(rootA, rootB, { recursive: true });
+    a = await start(rootA, true); const b = await start(rootB, true);
+    assert.deepEqual(await (await fetch(`${a.origin}/api/customer-sync/capabilities`, { headers: { authorization: `Bearer ${token}` } })).json(), { experimental: true });
+    assert.equal((await post(a.origin, "/api/customer-sync/request", { peerId: "device-a", includeProjects: true })).status, 401);
+    assert.equal((await post(a.origin, "/api/apps/crm/install", {}, token)).status, 201);
+    assert.equal((await post(a.origin, "/api/apps/projects/install", {}, token)).status, 201);
+    const request = await ok(await post(b.origin, "/api/customer-sync/request", { peerId: "device-a", includeProjects: true }, token));
+    const inspect = await ok(await post(a.origin, "/api/customer-sync/inspect", { deviceId: "device-a", transfer: request.transfer }, token));
+    assert.equal(inspect.includeProjects, true); assert.equal(inspect.baseMatches, true);
+    assert.equal((await post(a.origin, "/api/customer-sync/invite", { deviceId: "device-a", transfer: request.transfer, password: "synthetic pairing password", includeProjects: false }, token)).status, 400);
+    const invitation = await ok(await post(a.origin, "/api/customer-sync/invite", { deviceId: "device-a", transfer: request.transfer, password: "synthetic pairing password", includeProjects: true }, token));
+    assert.equal((await post(a.origin, "/api/customer-sync/retry-invitation", { deviceId: "wrong", peerId: request.deviceId, password: "synthetic pairing password" }, token)).status, 400);
+    assert.equal((await post(a.origin, "/api/customer-sync/retry-invitation", { deviceId: "device-a", peerId: request.deviceId, password: "wrong pairing password" }, token)).status, 400);
+    const invitationRetry = await ok(await post(a.origin, "/api/customer-sync/retry-invitation", { deviceId: "device-a", peerId: request.deviceId, password: "synthetic pairing password" }, token));
+    assert.equal(invitationRetry.transfer, invitation.transfer);
+    assert.equal((await post(a.origin, "/api/customer-sync/code", {}, otherToken)).status, 400, "another owner cannot access this pairing");
+    assert.equal((await post(a.origin, "/api/customer-sync/send", {}, token)).status, 400, "unverified pairings cannot export");
+    await ok(await post(b.origin, "/api/customer-sync/accept", { transfer: invitation.transfer, password: "synthetic pairing password" }, token));
+    const codeA = await ok(await post(a.origin, "/api/customer-sync/code", {}, token)), codeB = await ok(await post(b.origin, "/api/customer-sync/code", {}, token));
+    assert.equal(codeA.code, codeB.code);
+    assert.equal((await post(a.origin, "/api/customer-sync/confirm", { code: "0000-0000-0000" }, token)).status, 400);
+    assert.equal((await post(a.origin, "/api/customer-sync/send", { tenantId: "other" }, token)).status, 400);
+    await ok(await post(a.origin, "/api/customer-sync/confirm", { code: codeB.code }, token));
+    await ok(await post(b.origin, "/api/customer-sync/confirm", { code: codeA.code }, token));
+    const contactResponse = await post(a.origin, "/api/customer-work/contacts", { name: "Private buyer" }, token); assert.equal(contactResponse.status, 201); const contact = await contactResponse.json();
+    const projectResponse = await post(a.origin, "/api/customer-work/projects", { title: "Private project", contactId: contact.id }, token); assert.equal(projectResponse.status, 201);
+    const fromA = await ok(await post(a.origin, "/api/customer-sync/send", {}, token)), fromB = await ok(await post(b.origin, "/api/customer-sync/send", {}, token));
+    assert.doesNotMatch(Buffer.from(fromA.transfer, "base64").toString("utf8"), /Private buyer|Private project/);
+    const reviewB = await ok(await post(b.origin, "/api/customer-sync/review", { transfer: fromA.transfer }, token));
+    const reviewA = await ok(await post(a.origin, "/api/customer-sync/review", { transfer: fromB.transfer }, token));
+    await ok(await post(b.origin, "/api/customer-sync/receive", { transfer: fromA.transfer, reviewToken: reviewB.reviewToken }, token));
+    await ok(await post(a.origin, "/api/customer-sync/receive", { transfer: fromB.transfer, reviewToken: reviewA.reviewToken }, token));
+    const reconcile = await ok(await post(b.origin, "/api/customer-sync/send", { reconcile: true }, token));
+    const reconcileReview = await ok(await post(a.origin, "/api/customer-sync/review", { transfer: reconcile.transfer, reconcile: true }, token));
+    assert.deepEqual(reconcileReview.differences, []);
+    const selectedReview = await ok(await post(a.origin, "/api/customer-sync/review", { transfer: reconcile.transfer, reconcile: true, choices: [] }, token));
+    assert.ok(selectedReview.selectionToken);
+    assert.equal((await post(a.origin, "/api/customer-sync/receive", { transfer: reconcile.transfer, reconcile: true, reviewToken: reconcileReview.reviewToken, choices: [] }, token)).status, 400);
+    assert.equal((await post(a.origin, "/api/customer-sync/receive", { transfer: reconcile.transfer, reconcile: true, reviewToken: reconcileReview.reviewToken, selectionToken: "wrong", choices: [] }, token)).status, 400);
+    const reconciliationReceive = { transfer: reconcile.transfer, reconcile: true, reviewToken: reconcileReview.reviewToken, selectionToken: selectedReview.selectionToken, choices: [] };
+    await ok(await post(a.origin, "/api/customer-sync/receive", reconciliationReceive, token));
+    assert.equal((await ok(await post(a.origin, "/api/customer-sync/receive", reconciliationReceive, token))).alreadyApplied, true, "a lost response must be safely retryable");
+    assert.equal((await post(a.origin, "/api/customer-sync/receive", { ...reconciliationReceive, selectionToken: "wrong" }, token)).status, 400, "a retry must still match the reviewed selection");
+    await stop(a.child); a = await start(rootA, true);
+    assert.equal((await ok(await post(a.origin, "/api/customer-sync/receive", reconciliationReceive, token))).alreadyApplied, true, "retry survives restart");
+    const proofA = await ok(await post(a.origin, "/api/customer-sync/checkpoint", {}, token)), proofB = await ok(await post(b.origin, "/api/customer-sync/checkpoint", {}, token));
+    const commitA = await ok(await post(a.origin, "/api/customer-sync/commit", { transfer: proofB.transfer }, token)), commitB = await ok(await post(b.origin, "/api/customer-sync/commit", { transfer: proofA.transfer }, token));
+    assert.equal(commitA.baseHash, commitB.baseHash);
+    await stop(a.child); a = await start(rootA, true);
+    const checkpointRetry = await ok(await post(a.origin, "/api/customer-sync/commit", { transfer: proofB.transfer }, token));
+    assert.equal(checkpointRetry.alreadyApplied, true, "a lost checkpoint response can be retried after restart");
+    assert.equal(checkpointRetry.epoch, 1);
+    assert.equal((await ok(await post(a.origin, "/api/customer-sync/checkpoint", { retry: true }, token))).transfer, proofA.transfer, "the peer can recover the exact previous checkpoint");
+    const alteredProof = JSON.parse(Buffer.from(proofB.transfer, "base64").toString("utf8"));
+    alteredProof.message.mac = "0".repeat(64);
+    assert.equal((await post(a.origin, "/api/customer-sync/commit", { transfer: Buffer.from(JSON.stringify(alteredProof)).toString("base64") }, token)).status, 400, "a changed checkpoint cannot use the retry path");
+    const stateB = await (await fetch(`${b.origin}/api/customer-sync/status`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal(stateB.epoch, 1); assert.equal(stateB.includeProjects, true);
+    assert.equal((await post(b.origin, "/api/customer-sync/review", { transfer: "not base64!" }, token)).status, 400);
+    assert.equal((await post(b.origin, "/api/customer-sync/review", { transfer: "A".repeat(1_866_672) }, token)).status, 400);
+    assert.equal((await fetch(`${b.origin}/api/customer-sync/code`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, origin: "https://attacker.example" }, body: "{}" })).status, 403);
+    const activity = await (await fetch(`${a.origin}/api/state`, { headers: { authorization: `Bearer ${token}` } })).json();
+    const syncEvents = activity.audit.filter((entry) => entry.action.startsWith("customer-sync."));
+    assert.ok(syncEvents.length > 0);
+    assert.ok(syncEvents.some((entry) => entry.action === "customer-sync.pairing-failed"));
+    assert.ok(syncEvents.some((entry) => entry.action === "customer-sync.exchange-failed"));
+    assert.doesNotMatch(JSON.stringify(syncEvents), /synthetic pairing password|Private buyer|Private project|transfer|code/i);
+    const stateA = await (await fetch(`${a.origin}/api/customer-sync/status`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal((await post(a.origin, "/api/customer-sync/disconnect", { deviceId: stateA.deviceId, peerId: "wrong-device" }, token)).status, 400);
+    assert.deepEqual(await ok(await post(a.origin, "/api/customer-sync/disconnect", { deviceId: stateA.deviceId, peerId: stateA.peerId }, token)), { disconnected: true, keyRemoved: true });
+    assert.equal((await post(a.origin, "/api/customer-sync/code", {}, token)).status, 400);
+    const fresh = await ok(await post(a.origin, "/api/customer-sync/request", { peerId: "next-device" }, token));
+    assert.equal((await post(a.origin, "/api/customer-sync/cancel-request", { deviceId: "wrong-device", peerId: "next-device" }, token)).status, 400);
+    assert.deepEqual(await ok(await post(a.origin, "/api/customer-sync/cancel-request", { deviceId: fresh.deviceId, peerId: "next-device" }, token)), { canceled: true });
+    await stop(a.child); await stop(b.child);
+    const hosted = await start(rootA, true, false);
+    assert.equal((await post(hosted.origin, "/api/customer-sync/code", {}, token)).status, 404, "the experimental switch does not expose sync in hosted mode");
+    assert.equal((await fetch(`${hosted.origin}/api/customer-sync/capabilities`, { headers: { authorization: `Bearer ${token}` } })).status, 404);
+  } finally { await Promise.all([...children].map(stop)); await rm(root, { recursive: true, force: true }); }
+});

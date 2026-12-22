@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { writeJsonAtomically } from "../../storage/atomic-json.mjs";
 
 // Playbook cache (adopted guide spec section 28, acceptance criterion 16).
 //
@@ -44,7 +45,7 @@ export class PlaybookCache {
   }
 
   async save() {
-    if (this.stateFile) await writeFile(this.stateFile, JSON.stringify([...this.entries.values()], null, 2));
+    if (this.stateFile) await writeJsonAtomically(this.stateFile, [...this.entries.values()]);
   }
 
   async remember(tenantId, { host, goal, stepContext, element }) {

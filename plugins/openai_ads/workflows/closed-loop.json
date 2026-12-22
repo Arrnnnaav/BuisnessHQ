@@ -1,0 +1,48 @@
+{
+  "id": "openai-ads-closed-loop",
+  "name": "Research to Launch to Optimize",
+  "states": [
+    "strategy",
+    "copy",
+    "creative",
+    "build",
+    "launch_approval",
+    "launch",
+    "optimize",
+    "report",
+    "client_review",
+    "repeat"
+  ],
+  "events": [
+    "strategy.brief.created",
+    "copy.package.created",
+    "creative.package.created",
+    "campaign.plan.created",
+    "approval.requested",
+    "campaign.launched",
+    "metrics.updated",
+    "optimization.decision.created",
+    "analysis.completed",
+    "report.created",
+    "client.message.proposed",
+    "next_cycle_brief.created"
+  ],
+  "transitions": [
+    { "from": "strategy", "event": "strategy.brief.created", "to": "copy" },
+    { "from": "copy", "event": "copy.package.created", "to": "creative" },
+    { "from": "creative", "event": "creative.package.created", "to": "build" },
+    { "from": "build", "event": "campaign.plan.created", "to": "launch_approval" },
+    { "from": "launch_approval", "event": "approval.requested", "to": "launch" },
+    { "from": "launch", "event": "campaign.launched", "to": "optimize" },
+    { "from": "optimize", "event": "optimization.decision.created", "to": "report" },
+    { "from": "report", "event": "report.created", "to": "client_review" },
+    { "from": "client_review", "event": "client.message.proposed", "to": "repeat" },
+    { "from": "repeat", "event": "next_cycle_brief.created", "to": "strategy" }
+  ],
+  "approvalGates": [
+    "campaign.launch",
+    "budget.change",
+    "creative.approval",
+    "client.communication"
+  ]
+}

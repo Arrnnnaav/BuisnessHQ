@@ -1,0 +1,102 @@
+{
+  "StrategyBrief": {
+    "description": "High-level advertising strategy for OpenAI Ads platform",
+    "fields": {
+      "advertiserId": "string",
+      "businessContext": "object",
+      "objectives": "string[]",
+      "targetAudience": "object",
+      "budget": "object",
+      "geoTargets": "string[]",
+      "languageTargets": "string[]",
+      "conversationContexts": "string[]",
+      "competitiveIntel": "object",
+      "kpiTargets": "object",
+      "timeline": "object",
+      "constraints": "object"
+    }
+  },
+  "CampaignPlan": {
+    "description": "Detailed campaign structure for OpenAI Ads",
+    "fields": {
+      "strategyBriefId": "string",
+      "advertiserId": "string",
+      "campaigns": "array",
+      "adGroups": "array",
+      "creativeConcepts": "array",
+      "budgetAllocation": "object",
+      "biddingStrategy": "object",
+      "targeting": "object",
+      "schedule": "object",
+      "measurementPlan": "object"
+    }
+  },
+  "CopyPackage": {
+    "description": "Ad copy variations for ChatGPT conversational ads",
+    "fields": {
+      "campaignId": "string",
+      "adGroupId": "string",
+      "headlines": "string[]",
+      "descriptions": "string[]",
+      "conversationStarters": "string[]",
+      "ctas": "string[]",
+      "toneGuidelines": "object",
+      "complianceNotes": "string"
+    }
+  },
+  "CreativePackage": {
+    "description": "Creative assets for OpenAI Ads (images, carousels, etc.)",
+    "fields": {
+      "campaignId": "string",
+      "adGroupId": "string",
+      "assets": "array",
+      "formatSpecs": "object",
+      "brandGuidelines": "object",
+      "creativeRationale": "string"
+    }
+  },
+  "OptimizationDecision": {
+    "description": "Budget, bid, and targeting adjustments",
+    "fields": {
+      "campaignId": "string",
+      "adGroupId": "string",
+      "decisions": "array",
+      "rationale": "string",
+      "confidence": "number",
+      "expectedImpact": "object"
+    }
+  },
+  "AttributionSnapshot": {
+    "description": "Conversion attribution from ChatGPT conversations",
+    "fields": {
+      "advertiserId": "string",
+      "campaignId": "string",
+      "period": "object",
+      "conversions": "array",
+      "attributionModel": "string",
+      "conversationPaths": "array"
+    }
+  },
+  "PerformanceReport": {
+    "description": "Periodic performance summary",
+    "fields": {
+      "advertiserId": "string",
+      "period": "object",
+      "summary": "object",
+      "campaignBreakdown": "array",
+      "insights": "string[]",
+      "recommendations": "string[]",
+      "nextActions": "string[]"
+    }
+  },
+  "ClientMessage": {
+    "description": "Proposed communication to the business owner",
+    "fields": {
+      "type": "string",
+      "subject": "string",
+      "body": "string",
+      "actionRequired": "boolean",
+      "attachments": "array"
+    }
+  }
+}

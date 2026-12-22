@@ -13,8 +13,8 @@
     "release": {
       "stage": "pilot",
       "customerAvailable": true,
-      "requiredIntegrations": ["search_console", "wordpress_staging"],
-      "limitation": "Audits and proposals work without writes; publishing is restricted to an approved WordPress staging draft."
+      "requiredIntegrations": ["search_console"],
+      "limitation": "Read-only audits and proposals; WordPress writes stay on staging. Git sites require a manifest, a PR approval and a separate pinned publish approval."
     },
     "ui": {
       "showInDashboard": true,

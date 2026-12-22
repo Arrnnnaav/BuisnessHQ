@@ -1,0 +1,12 @@
+{
+  "orchestrator": "openai-ads-orchestrator",
+  "employees": [
+    "openai-ads-strategist",
+    "openai-ads-copywriter",
+    "openai-ads-creative-director",
+    "openai-ads-media-buyer",
+    "openai-ads-optimizer",
+    "openai-ads-analyst",
+    "openai-ads-account-manager"
+  ]
+}

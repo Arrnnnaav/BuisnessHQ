@@ -119,6 +119,52 @@ assert.equal((await guide.message(TENANT, { text: "where am i?", route: "/apps" 
 
 await assert.rejects(() => guide.message(TENANT, { text: "   " }), /Ask a question first/);
 
+// --- Central assistant: voice-friendly intents and guardrail tiers ------------------
+// Owner-only work is refused and pointed at, even when phrased as a polite command.
+for (const [phrase, where] of [["pay the supplier 5000", "/payables"], ["send this invoice to Ravi", "/receivables"], ["please delete all journals", "/accounting"], ["can you publish my instagram post", "/social-publishing"], ["approve everything", "/needs-you"]]) {
+  const refused = await guide.message(TENANT, { text: phrase, route: "/home" });
+  assert.equal(refused.kind, "owner-only", phrase);
+  assert.match(refused.text, /only you/);
+  assert.deepEqual(refused.actions.map((action) => [action.type, action.route, action.risk]), [["navigation.open", where, "safe"]], phrase);
+}
+// Asking for help with the same work is not refused.
+assert.equal((await guide.message(TENANT, { text: "I need to send proposals", route: "/home" })).kind, "recommendation");
+
+// "open X" resolves to a registry route and is the only auto-runnable tier.
+const opened = await guide.message(TENANT, { text: "open invoices", route: "/home" });
+assert.equal(opened.kind, "navigate");
+assert.deepEqual(opened.actions.map((action) => [action.route, action.risk]), [["/receivables", "safe"]]);
+assert.equal((await guide.message(TENANT, { text: "go to the reports page", route: "/home" })).actions[0].route, "/financial-reports");
+assert.equal((await guide.message(TENANT, { text: "take me to settings.", route: "/home" })).actions[0].route, "/settings");
+// Whole-word matching only: short or generic words never land on an unrelated screen.
+assert.equal((await guide.message(TENANT, { text: "open the app", route: "/home" })).actions?.[0]?.route ?? null, "/apps");
+assert.equal((await guide.message(TENANT, { text: "open bill", route: "/home" })).actions[0].route, "/billing");
+assert.notEqual((await guide.message(TENANT, { text: "open it", route: "/home" })).kind, "navigate");
+
+
+// A reminder is proposed, never created, until the owner confirms.
+const before = tasks.list(TENANT).length;
+const remind = await guide.message(TENANT, { text: "remind me to call the printer on Friday", route: "/home" });
+assert.equal(remind.kind, "confirm");
+assert.deepEqual(remind.actions.map((action) => [action.type, action.title, action.risk]), [["tasks.create", "call the printer on Friday", "confirm"]]);
+assert.equal(tasks.list(TENANT).length, before);
+
+// "How do I…" names the real buttons on the screen where the work is done.
+const how = await guide.message(TENANT, { text: "how do I record a supplier bill?", route: "/home" });
+assert.equal(how.kind, "how-to");
+assert.equal(how.actions[0].route, "/payables");
+assert.ok(how.steps.some((step) => /Record payment/.test(step)));
+const here = await guide.message(TENANT, { text: "what can I do here?", route: "/accounting" });
+assert.ok(here.steps.length > 0, "page help includes steps");
+
+// A model answer only ever becomes buttons for routes the registry knows.
+const generate = async () => ({ text: "Go to /receivables and press Record payment. Or try /admin or /apps/not-installed.", provider: "stub" });
+const answered = await guide.message(TENANT, { text: "what should I do first this morning", route: "/home" }, { generate });
+assert.equal(answered.kind, "answer");
+assert.deepEqual(answered.actions.map((action) => action.route), ["/receivables"]);
+const broken = await guide.message(TENANT, { text: "what should I do first this morning", route: "/home" }, { generate: async () => { throw new Error("offline"); } });
+assert.equal(broken.kind, "fallback");
+
 // --- Suggestions are evidence-backed (spec section 35) -----------------------------
 // Nothing is wrong yet, so nothing is suggested. "Recommend because it exists" is exactly
 // what the spec forbids.

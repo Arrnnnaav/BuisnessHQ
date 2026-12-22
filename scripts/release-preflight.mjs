@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PluginManager } from "../core/runtime/plugin-manager.mjs";
@@ -19,11 +19,25 @@ const requiredFiles = [
   "apps/dashboard/src/core/guide/GuidePanel.jsx",
 ];
 
-function operationalChecks(target, env) {
+export function dashboardBuildCheck(root) {
+  const dist = resolve(root, "apps/dashboard/dist");
+  let passed = false;
+  try {
+    const html = readFileSync(resolve(dist, "index.html"), "utf8");
+    const assets = [...html.matchAll(/(?:src|href)="\/(assets\/[^"?]+)"/g)].map((match) => match[1]);
+    passed = /<script\b[^>]*type="module"[^>]*src="\/assets\/[^"?]+\.js"/.test(html)
+      && assets.every((path) => statSync(resolve(dist, path)).size > 0);
+  } catch { /* Missing build or referenced asset. */ }
+  return { id: "dashboard-build", passed, detail: "Build the dashboard and include its referenced assets before a pilot or production release (npm run build:dashboard)." };
+}
+
+function operationalChecks(target, env, root) {
   const checks = [];
   const add = (id, passed, detail) => checks.push({ id, passed, detail });
+  add("runtime-storage", (env.BUSINESSOS_STORAGE ?? "json") === "json", "The live runtime supports JSON storage only; PostgreSQL adapters are not wired into the server.");
   add("external-writes-default-off", env.BUSINESSOS_EXTERNAL_WRITES !== "1", "Customer preflight must not silently enable external writes.");
   if (target !== "staging") {
+    checks.push(dashboardBuildCheck(root));
     add("customer-consent", env.CUSTOMER_PILOT_APPROVED === "1", "Set only after the named pilot customer has consented to the agreed scope.");
     add("operator-token", String(env.OPERATOR_TOKEN ?? "").length >= 32, "Use a unique operator token of at least 32 characters.");
     add("ai-provider", env.BUSINESSOS_AI_CONFIGURED === "1", "Confirm Ollama or an encrypted tenant AI credential has been tested.");
@@ -51,7 +65,7 @@ export async function runPreflight({ root = resolve("."), target = "staging", en
 
   const fileErrors = requiredFiles.filter((path) => !existsSync(resolve(root, path))).map((path) => `required release file is missing: ${path}`);
   const readinessErrors = plugins.flatMap((item) => item.readiness.errors.map((error) => `${item.id}: ${error}`));
-  const operational = operationalChecks(target, env);
+  const operational = operationalChecks(target, env, root);
   const targetErrors = operational.filter((item) => !item.passed).map((item) => `${item.id}: ${item.detail}`);
   if (target === "production" && !plugins.some((item) => item.readiness.customerProductionReady)) targetErrors.push("no plugin has passed the production release stage; use a controlled pilot, not a general launch");
 
