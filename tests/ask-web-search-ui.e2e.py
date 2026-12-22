@@ -47,12 +47,13 @@ with tempfile.TemporaryDirectory(prefix="bos-ask-web-ui-") as root:
             result = {"title": "Paper bags <b>GST</b>", "url": "https://example.test/gst", "snippet": "Paper bags attract 5% GST."}
             def search(route):
                 sent.append(route.request.post_data_json)
+                assert button.is_disabled(), "a second search must wait for the first"
                 route.fulfill(status=200, content_type="application/json", body=json.dumps({"results": [result]}))
             page.route("**/api/ask/web-search", search)
             page.goto(f"{origin}/ask")
             button = page.get_by_role("button", name="Search the web")
             assert button.is_disabled()
-            page.get_by_label("Ask BusinessOS", exact=True).fill("GST on paper bags")
+            page.get_by_label("Ask BusinessOS", exact=True).fill("GST on\n paper bags")
             assert sent == [], "typing must not search"
 
             # No AI model: sources still show, with a hint instead of a summary.
@@ -81,6 +82,11 @@ with tempfile.TemporaryDirectory(prefix="bos-ask-web-ui-") as root:
             page.get_by_role("alert").get_by_text("Agent Reach was not found.").wait_for()
             page.get_by_role("link", name="Setup guide").wait_for()
             assert page.get_by_text("It is 5% [1].").count() == 0, "an old answer must not sit under a failed search"
+            page.unroute("**/api/ask/web-search")
+            page.route("**/api/ask/web-search", lambda route: route.fulfill(status=400, content_type="application/json", body='{"error":"Enter a search query of up to 200 characters."}'))
+            button.click()
+            page.get_by_text("up to 200 characters").wait_for()
+            assert page.get_by_role("link", name="Setup guide").count() == 0, "setup help is only for a missing tool"
             browser.close()
             print("Ask web search UI passed")
     finally:
