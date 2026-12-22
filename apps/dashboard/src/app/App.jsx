@@ -31,6 +31,7 @@ const SocialPublishingPage = lazy(() => import("../core/social-publishing/Social
 
 const NavigationContext = createContext(null);
 const RoutedShell = () => <AppShell navigation={useContext(NavigationContext)} badges={{}} company="BusinessOS" />;
+const RoutedHome = () => <HomePage navigation={useContext(NavigationContext)} />;
 const RoutedApps = () => <AppsPage navigation={useContext(NavigationContext)} />;
 const RoutedMarketplace = () => <MarketplacePage navigation={useContext(NavigationContext)} />;
 const RoutedPlugin = () => <PluginHost navigation={useContext(NavigationContext)} />;
@@ -42,7 +43,7 @@ function AuthenticatedApp({ navigation }) {
   authenticatedRouter ??= createBrowserRouter(createRoutesFromElements(
     <Route element={<RoutedShell />}>
       <Route index element={<Navigate to="/home" replace />} />
-      <Route path="/home" element={<HomePage />} />
+      <Route path="/home" element={<RoutedHome />} />
       <Route path="/company-brain" element={<CompanyBrainPage />} />
       <Route path="/needs-you" element={<NeedsYouPage />} />
       <Route path="/ask" element={<AskPage />} />
