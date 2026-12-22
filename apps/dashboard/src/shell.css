@@ -224,14 +224,20 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 }
 @media (max-width: 600px) {
   .shell { flex-direction: column; }
-  .sidebar { display: flex; width: 100%; padding: 8px; }
+  /* Phone: a bottom bar (Home, Customers, Tasks, Menu, Assistant); the full list opens
+     from Menu as a full-screen panel instead of a 4000px sideways strip. */
+  .sidebar { display: none; }
+  .shell.nav-open .sidebar { display: flex; position: fixed; inset: 0 0 64px 0; width: auto; z-index: 70; overflow-y: auto; padding: 12px; }
   .sidebar .brand { display: none; }
-  .sidebar nav { display: flex; gap: 8px; overflow-x: auto; }
-  .sidebar .nav-section { display: flex; flex: none; margin: 0; }
-  .sidebar .nav-group-items, .nav-section-folded .nav-group-items { display: flex; }
+  .sidebar nav { display: block; }
+  .sidebar .nav-group-items, .nav-section-folded .nav-group-items { display: block; }
   .sidebar .nav-title { display: inline; }
   .sidebar .nav-item { min-height: 44px; }
-  main { width: 100%; min-width: 0; padding: 24px 18px; }
+  main { width: 100%; min-width: 0; padding: 24px 18px 96px; }
+  .phone-bar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 75; background: #fff; border-top: 1px solid var(--line); padding: 8px 128px 8px 8px; gap: 4px; align-items: stretch; }
+  .phone-bar a, .phone-bar-menu { flex: 1; display: grid; place-items: center; min-height: 44px; border-radius: 10px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; }
+  .phone-bar a[aria-current="page"] { background: #d9e8ec; color: #064c61; }
+  .guide-launcher { bottom: 10px; right: 8px; box-shadow: none; z-index: 76; }
   header { margin-bottom: 28px; }
   h1 { font-size: 28px; }
   .page-heading, .task-row { align-items: stretch; flex-direction: column; }
@@ -335,7 +341,6 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 .guide-mic.is-listening { background: #b3261e; color: #fff; border-color: #b3261e; animation: pointai-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .guide-mic.is-listening { animation: none; } }
 @media (max-width: 600px) { .guide-panel { right: 12px; left: 12px; width: auto; bottom: 84px; display: flex; } }
-@media (max-width: 600px) { .guide-launcher { right: 12px; bottom: 12px; } }
 
 /* PointAI highlight ring — points, never clicks */
 /* The dim sits above the page but below the Guide panel: PointAI is answering a question
@@ -842,3 +847,12 @@ html { scroll-padding-bottom: 96px; }
 .plain-intro summary { cursor: pointer; font-weight: 600; }
 .plain-intro ul { margin: 8px 0 0; padding-left: 20px; }
 .btn.is-current { background: #d9e8ec; color: #064c61; border-color: var(--blue); font-weight: 600; }
+.phone-bar { display: none; }
+@media (max-width: 600px) { .phone-bar { display: flex; } }
+/* Room under the last thing on a page so the floating Assistant button never covers it. */
+main { padding-bottom: 96px; }
+.crm-overdue { color: #a1260d; }
+.plugin-title { font-size: 26px; margin: 0; }
+.read-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.read-picture > p, .read-picture > details { flex-basis: 100%; margin: 0; }
+.read-picture pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }

@@ -231,9 +231,16 @@ export class GuideService {
       const leads = list("leads"); if (!leads) return null;
       const open = leads.filter((lead) => !["won", "lost"].includes(lead.status));
       const overdue = open.filter((lead) => followUpWindow(lead.followUpDate || lead.dueAt, now, timeZone) === "overdue");
-      const upcoming = open.filter((lead) => followUpWindow(lead.followUpDate || lead.dueAt, now, timeZone) === "upcoming");
-      const who = nameOf;
-      const text2 = overdue.length ? `${overdue.length} follow-up${overdue.length === 1 ? " is" : "s are"} overdue: ${names(overdue, who)}.${upcoming.length ? ` ${upcoming.length} more due in the next 7 days.` : ""}` : upcoming.length ? `Nothing overdue. ${upcoming.length} follow-up${upcoming.length === 1 ? "" : "s"} due in the next 7 days: ${names(upcoming, who)}.` : "Nothing overdue and nothing due in the next 7 days.";
+      const todayKey = localCalendarDate(now, timeZone); const dueOf = (lead) => localCalendarDate(lead.followUpDate || lead.dueAt, timeZone);
+      const upcoming = open.filter((lead) => followUpWindow(lead.followUpDate || lead.dueAt, now, timeZone) === "upcoming").sort((left, right) => dueOf(left).localeCompare(dueOf(right)));
+      const dueToday = upcoming.filter((lead) => dueOf(lead) === todayKey); const later = upcoming.filter((lead) => dueOf(lead) !== todayKey);
+      const who = nameOf; const day = (lead) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${dueOf(lead)}T12:00:00Z`));
+      const parts = [
+        overdue.length ? `${overdue.length} overdue: ${names(overdue, who)}.` : "Nothing overdue.",
+        dueToday.length ? `Due today: ${names(dueToday, who)}.` : "",
+        later.length ? `Next 7 days: ${names(later, (lead) => `${who(lead)} (${day(lead)})`)}.` : "",
+      ].filter(Boolean);
+      const text2 = overdue.length || upcoming.length ? parts.join(" ") : "Nothing overdue and nothing due in the next 7 days.";
       return { kind: "answer", text: text2, actions: [withRisk({ type: "navigation.open", route: overdue.length ? "/apps/crm?view=leads&followup=overdue" : "/apps/crm?view=leads", label: "Open follow-ups" })] };
     }
     return null;

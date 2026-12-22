@@ -28,6 +28,16 @@ PACKAGED_ASAR = ROOT / "dist-desktop" / "win-unpacked" / "resources" / "app.asar
 PACKAGED = "--packaged" in sys.argv[1:]
 OFFLINE = "--offline" in sys.argv[1:]
 HIGH_ZOOM = "--high-zoom" in sys.argv[1:]
+
+
+def nav_link(page, name):
+    """A sidebar link. In the phone layout (high zoom) the sidebar opens from the bottom bar's Menu."""
+    link = page.get_by_role("link", name=name, exact=True)
+    page.locator(".sidebar").get_by_role("link", name=name, exact=True, include_hidden=True).wait_for(state="attached")
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    if menu.is_visible() and not link.is_visible():
+        menu.click()
+    return link
 def launch(playwright, profile):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -122,7 +132,7 @@ try:
             page.get_by_label("Password", exact=True).fill("Desktop-ui-password-2026")
             page.get_by_role("button", name="Create workspace").click()
         with page.expect_response(lambda response: "/api/customer-sync/capabilities" in response.url) as sync_capabilities:
-            page.get_by_role("link", name="Settings", exact=True).click()
+            nav_link(page, "Settings").click()
         assert sync_capabilities.value.json() == {"experimental": False}
         assert page.get_by_role("heading", name="About BusinessOS").is_visible(timeout=2000), "owners need an app version for support"
         version = page.evaluate("window.businessosDesktop.appVersion()")
@@ -140,7 +150,7 @@ try:
         page.get_by_label("Email address").fill("desktop-ui@example.test")
         page.get_by_label("Password", exact=True).fill("Desktop-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("link", name="Tasks", exact=True).click()
+        nav_link(page, "Tasks").click()
         page.get_by_label("Task title").fill("Follow up after restart")
         page.get_by_role("button", name="Add task").click()
         page.get_by_role("heading", name="Follow up after restart").wait_for()
@@ -171,11 +181,11 @@ try:
         page.get_by_role("button", name="Try again").click()
         page.get_by_role("heading", name="Follow up after restart").wait_for()
         page.evaluate("window.fetch = window.__taskFetch")
-        page.get_by_role("link", name="Marketplace", exact=True).click()
+        nav_link(page, "Marketplace").click()
         page.locator(".market-card", has_text="Customer Relationship Manager").get_by_role("button", name="Add to my business").click()
         page.locator(".market-card", has_text="Draft Quotations").get_by_role("button", name="Add to my business").click()
-        page.get_by_role("link", name="Draft Quotations", exact=True).wait_for()
-        page.get_by_role("link", name="Customer Relationship Manager", exact=True).click()
+        nav_link(page, "Draft Quotations").wait_for()
+        nav_link(page, "Customer Relationship Manager").click()
         page.get_by_role("button", name="Leads", exact=True).click()
         if HIGH_ZOOM:
             page.get_by_label("Business name").wait_for()
@@ -207,11 +217,11 @@ try:
         quote.get_by_role("button", name="Download printable quote").wait_for()
         # Activity lives under the folded "More tools" sidebar group. In icon-only
         # (narrow or high-zoom) mode the group header is hidden and every link shows.
-        page.get_by_role("link", name="Settings", exact=True).wait_for()  # menu loaded
+        nav_link(page, "Settings").wait_for()  # menu loaded
         more_tools = page.get_by_role("button", name="More tools")
         if more_tools.is_visible() and more_tools.get_attribute("aria-expanded") == "false":
             more_tools.click()
-        page.get_by_role("link", name="Activity", exact=True).click()
+        nav_link(page, "Activity").click()
         page.locator("summary", has_text="System events").click()
         page.get_by_text("The event log passed its consistency check.", exact=False).wait_for()
         if HIGH_ZOOM:
@@ -227,7 +237,7 @@ try:
             audit_path.write_bytes(original_audit)
         page.get_by_role("button", name="Check event log consistency").click()
         page.get_by_text("The event log passed its consistency check.", exact=False).wait_for()
-        page.get_by_role("link", name="Settings", exact=True).click()
+        nav_link(page, "Settings").click()
         page.get_by_label("Type ENABLE EXTERNAL WRITES to turn on").fill("ENABLE EXTERNAL WRITES")
         page.get_by_role("button", name="Turn on external writes").click()
         page.get_by_role("button", name="Turn off external writes").wait_for()
@@ -246,11 +256,11 @@ try:
         page.get_by_label("Email address").fill("desktop-ui@example.test")
         page.get_by_label("Password", exact=True).fill("Desktop-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("link", name="Tasks", exact=True).click()
+        nav_link(page, "Tasks").click()
         page.get_by_label("Task title").fill("Added after backup")
         page.get_by_role("button", name="Add task").click()
         page.get_by_role("heading", name="Added after backup").wait_for()
-        page.get_by_role("link", name="Settings", exact=True).click()
+        nav_link(page, "Settings").click()
         page.get_by_role("button", name="Sign out", exact=True).click()
         page.get_by_text("Restore from an encrypted backup", exact=True).click()
         page.get_by_text("Restore turns off external writes and clears device sync pairings.", exact=False).wait_for()
@@ -264,18 +274,18 @@ try:
         page.get_by_label("Email address").fill("desktop-ui@example.test")
         page.get_by_label("Password", exact=True).fill("Desktop-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("link", name="Tasks", exact=True).click()
+        nav_link(page, "Tasks").click()
         page.get_by_role("heading", name="Follow up after restart").wait_for()
         assert page.get_by_role("heading", name="Added after backup").count() == 0
-        page.get_by_role("link", name="Customer Relationship Manager", exact=True).click()
+        nav_link(page, "Customer Relationship Manager").click()
         page.get_by_role("button", name="Leads", exact=True).click()
         page.get_by_role("heading", name="Research prospect: Desktop prospect").wait_for()
-        page.get_by_role("link", name="Draft Quotations", exact=True).click()
+        nav_link(page, "Draft Quotations").click()
         page.locator("article", has=page.get_by_role("heading", name="Desktop quote")).get_by_role("button", name="Download printable quote").wait_for()
         previous = list(profile.glob(".data-before-restore-*"))
         assert len(previous) == 1, "previous workspace must be retained"
         assert any("Added after backup" in file.read_text(encoding="utf-8") for file in previous[0].rglob("*.json")), "newer work must remain in the previous workspace"
-        page.get_by_role("link", name="Settings", exact=True).click()
+        nav_link(page, "Settings").click()
         page.get_by_role("button", name="Turn on external writes").wait_for()
         assert page.evaluate("async () => (await (await fetch('/api/state', {headers: {authorization: `Bearer ${localStorage.getItem('businessos.session')}`}})).json()).profile.externalWritesEnabled") is False
         page.get_by_role("button", name="Sign out", exact=True).click()
@@ -285,9 +295,9 @@ try:
         page.get_by_label("Email address").fill("desktop-ui@example.test")
         page.get_by_label("Password", exact=True).fill("Desktop-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("link", name="Tasks", exact=True).click()
+        nav_link(page, "Tasks").click()
         page.get_by_role("heading", name="Follow up after restart").wait_for()
-        page.get_by_role("link", name="Settings", exact=True).click()
+        nav_link(page, "Settings").click()
         page.locator("#recovery-current-password").fill("incorrect-password")
         page.get_by_role("button", name="Create recovery code").click()
         page.get_by_role("alert").get_by_text("Current password is incorrect").wait_for()
@@ -335,9 +345,9 @@ try:
         page.get_by_label("Email address").fill("desktop-ui@example.test")
         page.get_by_label("Password", exact=True).fill("Recovered-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("link", name="Tasks", exact=True).click()
+        nav_link(page, "Tasks").click()
         page.get_by_role("heading", name="Follow up after restart").wait_for()
-        page.get_by_role("link", name="Settings", exact=True).click()
+        nav_link(page, "Settings").click()
         page.get_by_role("button", name="Sign out", exact=True).click()
         page.get_by_role("button", name="Use a recovery code").click()
         page.get_by_label("Email address").fill("desktop-ui@example.test")
@@ -353,7 +363,7 @@ try:
         page.get_by_role("button", name="Return to sign in", exact=True).click()
         page.get_by_label("Password", exact=True).fill("Interrupted-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("link", name="Settings", exact=True).click()
+        nav_link(page, "Settings").click()
         page.locator("#recovery-current-password").fill("Interrupted-ui-password-2026")
         page.get_by_role("button", name="Create recovery code").click()
         assert page.locator("[role=status] code").inner_text() != replacement_code

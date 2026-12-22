@@ -80,7 +80,7 @@ export function PluginPageShell({ plugin, children, onDisable, onUninstall, erro
       <header className="plugin-header">
         <div>
           <p className="eyebrow">Growth App</p>
-          <h2>{plugin.title}</h2>
+          <h1 className="plugin-title">{plugin.title}</h1>
           <p className="plugin-description">{plugin.description}</p>
         </div>
         <div className="plugin-header-status">

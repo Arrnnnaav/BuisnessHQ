@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../services/api.js";
 import { homeMetrics } from "./home-metrics.js";
 import { homeWorkflows } from "./home-workflows.js";
@@ -28,6 +28,7 @@ const shortDay = (value) => new Intl.DateTimeFormat(undefined, { weekday: "short
 const recordsAvailable = (value) => Array.isArray(value) && value.every((item) => item && typeof item === "object" && !Array.isArray(item));
 
 export function HomePage({ navigation } = {}) {
+  const navigate = useNavigate();
   const now = useCurrentTime();
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState("");
@@ -83,7 +84,7 @@ export function HomePage({ navigation } = {}) {
   const steps = [
     { key: "account", label: "Create your workspace", to: "/settings", done: true, doneText: "Done. Your data stays on this computer." },
     { key: "profile", label: "Add your business details", to: "/business-profile", done: !setupNeeded, hint: "Name, location, currency and time zone.", doneText: "Basics added.", cta: "Add details" },
-    { key: "crm", label: crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add customer tracking (CRM)", to: crmDestination, done: crmEnabled, hint: "Keep customers, leads and follow-up dates in one place. Works on this computer; public booking forms need a hosted service.", doneText: "CRM is on.", cta: crmInstalled ? "Turn on CRM" : "Add CRM", run: () => crmInstalled ? api.enable("crm") : api.install("crm") },
+    { key: "crm", label: crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add customer tracking (CRM)", to: crmDestination, done: crmEnabled, hint: "Keep customers, leads and follow-up dates in one place. Works on this computer; public booking forms need a hosted service.", doneText: "CRM is on.", cta: crmInstalled ? "Turn on CRM" : "Add CRM", run: () => crmInstalled ? api.enable("crm") : api.install("crm"), then: "/apps/crm?view=leads" },
     { key: "task", label: "Add a task", to: "/tasks", done: tasks.length > 0, hint: "Write down the next thing you need to do.", doneText: "Your task list has started.", cta: "Add a task" },
     { key: "ai", label: "Set up free AI on this computer", to: "/connections", done: Boolean(state.modelRoute?.ready), hint: "Powers the assistant, lead ranking and voice. No paid key needed.", doneText: "AI is ready.", cta: "Set up AI" },
   ];
@@ -91,7 +92,7 @@ export function HomePage({ navigation } = {}) {
   // off to find the right card in the marketplace.
   const runStep = async (step) => {
     setStepBusy(true); setStepError("");
-    try { await step.run(); await Promise.all([refresh(), navigation?.reload?.()]); }
+    try { await step.run(); await Promise.all([refresh(), navigation?.reload?.()]); if (step.then) navigate(step.then); }
     catch (cause) { setStepError(`${step.cta} did not finish: ${cause.message}`); }
     finally { setStepBusy(false); }
   };
@@ -117,7 +118,7 @@ export function HomePage({ navigation } = {}) {
       <ol className="home-steps">
         {steps.map((step) => <li key={step.key} className={step.done ? "is-done" : step === nextStep ? "is-next" : ""}>
           <span className="home-step-mark" aria-hidden="true">{step.done ? "✓" : ""}</span>
-          <div><Link to={step.to}>{step.label}</Link><small>{step.done ? step.doneText : step.hint}</small></div>
+          <div>{step.run && !step.done ? <button type="button" className="link-btn home-step-label" disabled={stepBusy} onClick={() => runStep(step)}>{step.label}</button> : <Link to={step.to}>{step.label}</Link>}<small>{step.done ? step.doneText : step.hint}</small></div>
           {step === nextStep && step.key === "task" ? <form className="home-step-inline" onSubmit={(event) => { event.preventDefault(); if (firstTask.trim()) runStep({ cta: "Add task", run: () => api.createTask({ title: firstTask.trim() }).then(() => setFirstTask("")) }); }}>
             <input aria-label="First task" placeholder="e.g. Call back Mehta about the quote" maxLength="200" value={firstTask} onChange={(event) => setFirstTask(event.target.value)} disabled={stepBusy} />
             <button className="btn btn-primary" disabled={stepBusy || !firstTask.trim()}>{stepBusy ? "Adding…" : "Add task"}</button>

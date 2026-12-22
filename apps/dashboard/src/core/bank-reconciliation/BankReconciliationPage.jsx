@@ -24,7 +24,7 @@ function LineAction({ line, suggestion, statementOpen, accounts, currency, busy,
   if (mode === "find") {
     return <div className="bankrec-action bankrec-pick">
       {candidates === null ? <span className="muted">Looking in your books…</span> : candidates.length ? <ul>{candidates.slice(0, 5).map((entry) => <li key={entry.id}><span>{entry.accountingDate} · {entry.description}</span><button type="button" className="btn" disabled={busy} onClick={() => onMatch(line, entry.id)}>Match</button></li>)}</ul> : <span className="muted">No single journal of {money(line.amountMinor, currency)} on this account. If you recorded it as several entries (a loan EMI split into principal and interest, or a batch of deposits), match them together. If it is not in your books yet, record it from here.</span>}
-      {candidates !== null && !candidates.length && <button type="button" className="btn" disabled={busy} onClick={async () => { setMode("group"); setPicked([]); setCandidates(null); setCandidates(await onGroupCandidates(line)); }}>Match several entries</button>}
+      {candidates !== null && <button type="button" className="btn" disabled={busy} onClick={async () => { setMode("group"); setPicked([]); setCandidates(null); setCandidates(await onGroupCandidates(line)); }}>Match several entries</button>}
       <button type="button" className="link-btn" onClick={() => setMode(null)}>Cancel</button>
     </div>;
   }

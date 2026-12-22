@@ -38,6 +38,7 @@ function NavItem({ item, badges }) {
   return (
     <NavLink
       to={item.route}
+      end={item.route === "/apps"}
       className={({ isActive }) => ["nav-item", isActive ? "active" : "", item.active === false ? "nav-item-disabled" : ""].filter(Boolean).join(" ")}
       title={item.active === false ? `${item.title} is disabled` : item.title}
     >
