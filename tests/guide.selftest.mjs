@@ -34,13 +34,14 @@ const cases = [
   ["I want to send quotes to customers", "quotations"],
   ["help me show up on google", "seo"],
   ["what should I charge for brochures", "pricing"],
-  ["I need to reply to bad reviews", "reviews"],
-  ["post to instagram every week", "social"],
+  ["I need to reply to bad reviews", "google_business"],
 ];
 for (const [goal, expected] of cases) {
   const result = await guide.recommend(TENANT, goal);
   assert.equal(result.recommended_plugin, expected, `"${goal}" should recommend ${expected}, got ${result.recommended_plugin}`);
 }
+
+for (const [text, route] of [["post to instagram every week", "/social-publishing"], ["I want to message customers on whatsapp", "/whatsapp-automation"]]) assert.equal((await guide.message(TENANT, { text, route: "/home" })).actions[0]?.route, route, text);
 
 // An app the owner already has is not re-recommended as an install.
 const owned = await guide.recommend(TENANT, "manage my product catalog and services");
@@ -196,4 +197,21 @@ console.log(`guide self-test passed (${guide.recommender.index.size} apps indexe
   const noCrm = new GuideService({ lifecycle, tasks, audit, pluginManager: plugins, records: () => null });
   assert.notEqual((await noCrm.message("tenant-data", { text: "Which leads are overdue?", route: "/home" })).kind, "answer", "without the CRM the assistant falls back to its usual help");
   console.log("guide data answers self-test passed (overdue follow-ups and today's appointments from records)");
+}
+
+// Money questions use the owner's books and exact arithmetic, never a model.
+{
+  const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const money = { currency: "INR", owed: [{ name: "Asha", dueDate: day(-9), amountMinor: 1000050 }, { name: "Asha", dueDate: day(9), amountMinor: 100000 }, { name: "Ravi", dueDate: day(9), amountMinor: 200000 }], owe: [{ name: "Paper Mart", dueDate: day(3), amountMinor: 50000 }],
+    report: () => ({ profitAndLoss: { totalRevenueMinor: 500000, totalExpenseMinor: 700000, netProfitMinor: -200000 }, cashFlow: { cashAccounts: [{ name: "Bank" }], closingCashMinor: 123400 } }) };
+  const books = new GuideService({ lifecycle, tasks, audit, pluginManager: plugins, money: (_tenant, kind) => money[kind], timeZoneFor: () => "UTC" });
+  const says = (text) => books.recordsAnswer("tenant-data", text)?.text.replaceAll("\u00a0", " ") ?? null;
+  assert.equal(says("Who owes me money?"), "Customers owe you ₹13,000.50, of which ₹10,000.50 is overdue: Asha ₹11,000.50 (₹10,000.50 overdue), Ravi ₹2,000.00.");
+  assert.equal(says("which invoices are overdue"), "Customers owe you ₹10,000.50 overdue: Asha ₹10,000.50.");
+  for (const text of ["What do I owe?", "how much do we owe suppliers", "unpaid supplier bills", "who should I pay"]) assert.equal(says(text), "You owe suppliers ₹500.00: Paper Mart ₹500.00.", text);
+  assert.match(says("how much cash do I have"), /^₹1,234\.00 in Bank/);
+  assert.equal(says("How much profit this month?"), "This month so far: sales ₹5,000.00, expenses ₹7,000.00, loss ₹2,000.00.");
+  for (const text of ["how do I record a supplier bill", "write a polite reminder", "what should I charge for brochures", "Which leads are overdue?", "make a sales plan"]) assert.equal(says(text), null, text);
+  assert.equal(new GuideService({ lifecycle, tasks, audit, pluginManager: plugins, money: () => null }).recordsAnswer("x", "who owes me money"), null, "no books yet");
+  console.log("guide money answers self-test passed");
 }

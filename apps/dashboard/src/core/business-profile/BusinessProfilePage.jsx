@@ -4,8 +4,8 @@ import { useUnsavedGuard } from "../../hooks/useUnsavedGuard.js";
 
 const basicFields = [["businessName", "Business name"], ["industry", "Industry"], ["country", "Country"]];
 // Field types and autofill hints so browsers and assistive tech know what each one is (WCAG 1.3.5).
-const INPUT_PURPOSE = { legalName: { autoComplete: "organization" }, website: { type: "url", autoComplete: "url" }, email: { type: "email", autoComplete: "email" }, phone: { type: "tel", autoComplete: "tel" }, address: { autoComplete: "street-address" }, city: { autoComplete: "address-level2" }, state: { autoComplete: "address-level1" }, postalCode: { autoComplete: "postal-code" }, gstin: { maxLength: 15, autoCapitalize: "characters", spellCheck: false } };
-const detailFields = [["legalName", "Legal business name"], ["website", "Website"], ["description", "What does the company do?"], ["email", "Business email"], ["phone", "Phone"], ["address", "Street address"], ["city", "City"], ["state", "State / province"], ["postalCode", "Postal code"], ["gstin", "GSTIN (if registered for GST)"]];
+const INPUT_PURPOSE = { legalName: { autoComplete: "organization" }, website: { type: "url", autoComplete: "url" }, email: { type: "email", autoComplete: "email" }, phone: { type: "tel", autoComplete: "tel" }, address: { autoComplete: "street-address" }, city: { autoComplete: "address-level2" }, state: { autoComplete: "address-level1" }, postalCode: { autoComplete: "postal-code" }, upiId: { maxLength: 165, autoCapitalize: "none", spellCheck: false, placeholder: "yourshop@bank" }, gstin: { maxLength: 15, autoCapitalize: "characters", spellCheck: false } };
+const detailFields = [["legalName", "Legal business name"], ["website", "Website"], ["description", "What does the company do?"], ["email", "Business email"], ["phone", "Phone"], ["address", "Street address"], ["city", "City"], ["state", "State / province"], ["postalCode", "Postal code"], ["gstin", "GSTIN (if registered for GST)"], ["upiId", "UPI ID (prints a pay QR code on unpaid invoices)"]];
 const fields = [...basicFields, ...detailFields];
 const quoteSellerFields = new Set(["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"]);
 const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -24,7 +24,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const validProfile = (value) => value && typeof value === "object" && !Array.isArray(value) && typeof value.ownerId === "string" && typeof value.businessName === "string" && Array.isArray(value.serviceAreas) && Array.isArray(value.goals);
 const validPacks = (value) => Array.isArray(value) && value.every((pack) => typeof pack?.id === "string" && typeof pack.name === "string" && Array.isArray(pack.checklist) && pack.checklist.every((item) => typeof item === "string") && Array.isArray(pack.templates) && pack.templates.every((item) => typeof item?.title === "string" && typeof item.detail === "string"));
 const profileFields = [...fields.map(([key]) => key), "currency", "timezone", "financialYearStartMonth", "serviceAreas", "goals"];
-const normalizeProfileValue = (key, value) => key === "gstin" ? String(value ?? "").trim().toUpperCase() : key === "financialYearStartMonth" ? (Number(value) || null) : ["serviceAreas", "goals"].includes(key) ? (Array.isArray(value) ? value : String(value ?? "").split(",")).map((item) => item.trim()).filter(Boolean) : value ?? "";
+const normalizeProfileValue = (key, value) => key === "gstin" ? String(value ?? "").trim().toUpperCase() : key === "upiId" ? String(value ?? "").trim() : key === "financialYearStartMonth" ? (Number(value) || null) : ["serviceAreas", "goals"].includes(key) ? (Array.isArray(value) ? value : String(value ?? "").split(",")).map((item) => item.trim()).filter(Boolean) : value ?? "";
 
 export function BusinessProfilePage() {
   const [profile, setProfile] = useState(null);
