@@ -92,7 +92,7 @@ async function run() {
   const project = await request("/api/customer-work/projects", { token, method: "POST", body: { title: "Synthetic brochure job", contactId: contact.id } });
   const quote = await request("/api/customer-work/quotes", { token, method: "POST", body: { title: "Synthetic brochure quote", contactId: contact.id, currency: "INR", lines: [{ description: "Brochure print", quantity: 2, unitPrice: "10.50" }] } });
   const profileAtApproval = (await request("/api/state", { token })).profile;
-  const expectedSeller = Object.fromEntries(["businessName", "email", "phone", "address", "city", "state", "country", "postalCode"].map((key) => [key, String(profileAtApproval[key] ?? "").trim()]));
+  const expectedSeller = Object.fromEntries(["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"].map((key) => [key, String(profileAtApproval[key] ?? "").trim()]));
   const expectedCustomer = Object.fromEntries(["name", "company", "email", "phone"].map((key) => [key, contact[key] ?? ""]));
   const approvedQuote = await request(`/api/customer-work/quotes/${quote.id}/decision`, { token, method: "POST", body: { revision: quote.revision, status: "approved", expectedSeller, expectedCustomer } });
   if (approvedQuote.totalMinor !== 2100 || !lead.id || !project.id || !appointment.id) throw new Error("Customer work flow failed");
