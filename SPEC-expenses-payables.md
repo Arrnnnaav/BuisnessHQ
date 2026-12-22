@@ -20,7 +20,7 @@ This closes a baseline gap documented by current official product material from 
 ### Explicitly out of scope for this slice
 
 - Bank feeds, bank-statement import or automatic reconciliation.
-- OCR, AI extraction, receipt/bill attachments and external document storage.
+- AI extraction, receipt/bill attachments and external document storage. (Added 2026-12-22: an owner can fill the bill form from a photo using the bundled offline text reader, PP-OCRv6 tiny; the picture is not stored and nothing posts without the owner's submit.)
 - Purchase orders, inventory receipts, landed cost, recurring bills and vendor credits.
 - GST return filing, tax advice, external payments or storage of bank/card credentials.
 - Multiple currencies or exchange-rate accounting.
