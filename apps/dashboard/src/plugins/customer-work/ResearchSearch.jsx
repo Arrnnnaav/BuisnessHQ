@@ -3,7 +3,7 @@ import { researchSource } from "./research-sources.js";
 
 const agentReach = researchSource("agent-reach");
 
-function validResults(results) {
+export function validResults(results) {
   return Array.isArray(results) && results.length <= 5 && results.every((item) => {
     if (!item || typeof item.title !== "string" || typeof item.snippet !== "string" || typeof item.url !== "string") return false;
     try { const url = new URL(item.url); return url.protocol === "https:" && !url.username && !url.password; }

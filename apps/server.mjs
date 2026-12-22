@@ -36,7 +36,7 @@ import { getReceivedEmail, receivedEmailMatchesAddress, sendCustomerReply, sendI
 import { listWhatsAppTemplates, sendWhatsAppReply, sendWhatsAppTemplate } from "../integrations/whatsapp/cloud-client.mjs";
 import { LinkedInSocialClient, MetaSocialClient } from "../integrations/social/provider-clients.mjs";
 import { BusinessProfileClient } from "../integrations/google/business-profile/client.mjs";
-import { searchWithAudit, singleSearchGate } from "../integrations/agent-reach/search.mjs";
+import { searchAgentReach, searchWithAudit, singleSearchGate, webAnswerMessages } from "../integrations/agent-reach/search.mjs";
 import { parseCsvRows } from "../integrations/harvey/import.mjs";
 import { auditSavedAction } from "../core/runtime/saved-action-audit.mjs";
 import { customerSyncAction } from "./customer-sync-api.mjs";
@@ -815,6 +815,20 @@ async function handleRequest(req, res) {
       const { csv } = await body(req);
       const result = await customerWork.importHarvey(user.id, csv);
       return json(res, auditSavedAction(audit, { action: "crm.harvey-imported", ownerId: user.id, imported: result.imported, skipped: result.skipped }, result), 201);
+    }
+    // Ask BusinessOS web search: runs only when the owner presses the button, and only the typed
+    // question leaves the computer. The answer is a second call so links show without waiting for AI.
+    if (url.pathname === "/api/ask/web-search" && req.method === "POST") {
+      if (process.env.BUSINESSOS_DESKTOP_MODE !== "1") return json(res, { error: "Web search is available only in the local desktop app." }, 403);
+      const { query } = await body(req);
+      return json(res, await runResearchSearch(() => searchWithAudit(query, user.id, audit, searchAgentReach, "ask.web")));
+    }
+    if (url.pathname === "/api/ask/web-answer" && req.method === "POST") {
+      const { query, results } = await body(req); const messages = webAnswerMessages(query, results);
+      const generate = await generatorFor(user, "web-answer");
+      if (!generate) return json(res, { text: null });
+      const answer = await generate(messages);
+      return json(res, { text: String(answer.text ?? "").trim() || null, provider: answer.provider, model: answer.model });
     }
     if (url.pathname === "/api/crm/research-search" && req.method === "POST") {
       if (process.env.BUSINESSOS_DESKTOP_MODE !== "1") return json(res, { error: "Agent Reach search is available only in the local desktop app." }, 403);

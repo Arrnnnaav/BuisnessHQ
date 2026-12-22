@@ -856,3 +856,5 @@ main { padding-bottom: 96px; }
 .read-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
 .read-picture > p, .read-picture > details { flex-basis: 100%; margin: 0; }
 .read-picture pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.ask-form textarea { width: 100%; box-sizing: border-box; }
+.ask-form .toolbar > .muted { flex: 1 1 200px; }
