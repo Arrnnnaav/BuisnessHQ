@@ -32,9 +32,9 @@ with tempfile.TemporaryDirectory(prefix="bos-home-response-") as root:
             start = page.get_by_role("region", name="Start with your business")
             start.get_by_text("without connecting an AI provider", exact=False).wait_for()
             assert start.get_by_role("link", name="Add your business details").get_attribute("href") == "/business-profile"
-            assert start.get_by_role("link", name="Add CRM from the marketplace").get_attribute("href") == "/marketplace"
+            start.get_by_role("button", name="Add customer tracking (CRM)").wait_for()
             assert start.get_by_role("link", name="Add a task").get_attribute("href") == "/tasks"
-            for name, path in [("Add your business details", "/business-profile"), ("Add CRM from the marketplace", "/marketplace"), ("Add a task", "/tasks")]:
+            for name, path in [("Add your business details", "/business-profile"), ("Add a task", "/tasks")]:
                 start.get_by_role("link", name=name).click()
                 page.wait_for_url(f"{origin}{path}")
                 page.go_back()
@@ -58,12 +58,13 @@ with tempfile.TemporaryDirectory(prefix="bos-home-response-") as root:
             page.unroute("**/api/state")
             page.get_by_role("button", name="Try again").click()
             page.get_by_role("region", name="Start with your business").wait_for()
-            page.get_by_role("region", name="Start with your business").get_by_role("link", name="Add CRM from the marketplace").click()
+            page.goto(f"{origin}/marketplace")
             crm = page.locator("div.market-card", has=page.get_by_text("Customer Relationship Manager", exact=True))
             crm.get_by_text("cannot receive public booking requests", exact=False).wait_for()
-            crm.get_by_role("button", name="Add to my business").click()
-            page.get_by_role("tab", name="Installed").click()
-            crm.get_by_role("link", name="Open").wait_for()
+            page.goto(f"{origin}/home")
+            # The checklist adds the CRM in one step and opens it, without a detour through the marketplace.
+            page.get_by_role("region", name="Start with your business").get_by_role("button", name="Add customer tracking (CRM)").click()
+            page.wait_for_url(f"{origin}/apps/crm?view=leads")
             page.route("**/api/customer-work/leads", lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
             page.goto(f"{origin}/home")
             page.get_by_text("CRM data unavailable", exact=True).wait_for()
@@ -99,10 +100,9 @@ with tempfile.TemporaryDirectory(prefix="bos-home-response-") as root:
             installed_crm.get_by_role("button", name="Turn on").wait_for()
             page.goto(f"{origin}/home")
             start = page.get_by_role("region", name="Start with your business")
-            start.get_by_role("link", name="Turn on CRM").click(timeout=5000)
-            page.wait_for_url(f"{origin}/apps")
-            installed_crm.get_by_role("button", name="Turn on").click()
-            installed_crm.get_by_role("button", name="Turn off").wait_for()
+            # The checklist turns the CRM back on itself and opens it.
+            start.get_by_role("button", name="Turn on CRM").click(timeout=5000)
+            page.wait_for_url(f"{origin}/apps/crm?view=leads")
             page.goto(f"{origin}/home")
             page.get_by_text("First enquiry", exact=True).wait_for()
             auth = {"authorization": "Bearer " + page.evaluate("localStorage.getItem('businessos.session')")}

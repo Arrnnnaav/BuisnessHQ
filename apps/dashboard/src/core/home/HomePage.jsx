@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../services/api.js";
 import { homeMetrics } from "./home-metrics.js";
 import { homeWorkflows } from "./home-workflows.js";
+import { activityLabel, visibleActivity } from "./home-activity.js";
 import { pendingBookingRequests } from "../../plugins/customer-work/booking-requests.js";
 import { formatTaskDate } from "../tasks/task-date.js";
 import { validTaskList } from "../tasks/task-list.js";
@@ -16,8 +17,7 @@ const dateLabel = (value) => {
   if (Number.isNaN(date.getTime())) return "Date unavailable";
   return new Intl.DateTimeFormat(undefined, dateOnly ? { day: "numeric", month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(date);
 };
-const activityLabel = (value) => String(value ?? "Activity").replace(/[._-]+/g, " ");
-const sourceLabels = { website: "Website", referral: "Referral", ads: "Ads", walk_in: "Walk-in", phone: "Phone", partner: "Partner", other: "Other", unknown: "Unknown", other_sources: "Other sources" };
+const sourceLabels = { website: "Website", referral: "Referral", ads: "Ads", walk_in: "Walk-in", phone: "Phone", partner: "Partner", instagram: "Instagram", whatsapp: "WhatsApp", facebook: "Facebook", other: "Other", unknown: "Unknown", other_sources: "Other sources" };
 const changeLabel = ({ current, previous }) => {
   const change = current - previous;
   if (!change) return "No change vs previous 7 days";
@@ -28,6 +28,7 @@ const shortDay = (value) => new Intl.DateTimeFormat(undefined, { weekday: "short
 const recordsAvailable = (value) => Array.isArray(value) && value.every((item) => item && typeof item === "object" && !Array.isArray(item));
 
 export function HomePage({ navigation } = {}) {
+  const navigate = useNavigate();
   const now = useCurrentTime();
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState("");
@@ -75,15 +76,15 @@ export function HomePage({ navigation } = {}) {
   const waiting = (state.workflows ?? []).filter((item) => item.status === "awaiting-approval");
   const approvals = waiting.length;
   const facts = (state.brain ?? []).filter((item) => item.status === "verified").length;
-  const activity = (state.audit ?? []).slice(-4).reverse();
-  const setupNeeded = !state.profile?.businessName || !state.profile?.industry || !state.profile?.country || !state.profile?.currency || !state.profile?.timezone;
+  const activity = visibleActivity(state.audit ?? []);
+  const setupNeeded = !state.profile?.businessName || !state.profile?.country || !state.profile?.currency || !state.profile?.timezone;
   const desktop = Boolean(window.businessosDesktop);
   // Short checklist with the first step already ticked: owners start with visible progress
   // and always see exactly one next step. Link names stay stable for e2e tests.
   const steps = [
     { key: "account", label: "Create your workspace", to: "/settings", done: true, doneText: "Done. Your data stays on this computer." },
     { key: "profile", label: "Add your business details", to: "/business-profile", done: !setupNeeded, hint: "Name, location, currency and time zone.", doneText: "Basics added.", cta: "Add details" },
-    { key: "crm", label: crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add CRM from the marketplace", to: crmDestination, done: crmEnabled, hint: "Keep customers, leads and follow-up dates in one place. Works on this computer; public booking forms need a hosted service.", doneText: "CRM is on.", cta: crmInstalled ? "Turn on CRM" : "Add CRM", run: () => crmInstalled ? api.enable("crm") : api.install("crm") },
+    { key: "crm", label: crmEnabled ? "Open customer leads" : crmInstalled ? "Turn on CRM" : "Add customer tracking (CRM)", to: crmDestination, done: crmEnabled, hint: "Keep customers, leads and follow-up dates in one place. Works on this computer; public booking forms need a hosted service.", doneText: "CRM is on.", cta: crmInstalled ? "Turn on CRM" : "Add CRM", run: () => crmInstalled ? api.enable("crm") : api.install("crm"), then: "/apps/crm?view=leads" },
     { key: "task", label: "Add a task", to: "/tasks", done: tasks.length > 0, hint: "Write down the next thing you need to do.", doneText: "Your task list has started.", cta: "Add a task" },
     { key: "ai", label: "Set up free AI on this computer", to: "/connections", done: Boolean(state.modelRoute?.ready), hint: "Powers the assistant, lead ranking and voice. No paid key needed.", doneText: "AI is ready.", cta: "Set up AI" },
   ];
@@ -91,7 +92,7 @@ export function HomePage({ navigation } = {}) {
   // off to find the right card in the marketplace.
   const runStep = async (step) => {
     setStepBusy(true); setStepError("");
-    try { await step.run(); await Promise.all([refresh(), navigation?.reload?.()]); }
+    try { await step.run(); await Promise.all([refresh(), navigation?.reload?.()]); if (step.then) navigate(step.then); }
     catch (cause) { setStepError(`${step.cta} did not finish: ${cause.message}`); }
     finally { setStepBusy(false); }
   };
@@ -117,7 +118,7 @@ export function HomePage({ navigation } = {}) {
       <ol className="home-steps">
         {steps.map((step) => <li key={step.key} className={step.done ? "is-done" : step === nextStep ? "is-next" : ""}>
           <span className="home-step-mark" aria-hidden="true">{step.done ? "✓" : ""}</span>
-          <div><Link to={step.to}>{step.label}</Link><small>{step.done ? step.doneText : step.hint}</small></div>
+          <div>{step.run && !step.done ? <button type="button" className="link-btn home-step-label" disabled={stepBusy} onClick={() => runStep(step)}>{step.label}</button> : <Link to={step.to}>{step.label}</Link>}<small>{step.done ? step.doneText : step.hint}</small></div>
           {step === nextStep && step.key === "task" ? <form className="home-step-inline" onSubmit={(event) => { event.preventDefault(); if (firstTask.trim()) runStep({ cta: "Add task", run: () => api.createTask({ title: firstTask.trim() }).then(() => setFirstTask("")) }); }}>
             <input aria-label="First task" placeholder="e.g. Call back Mehta about the quote" maxLength="200" value={firstTask} onChange={(event) => setFirstTask(event.target.value)} disabled={stepBusy} />
             <button className="btn btn-primary" disabled={stepBusy || !firstTask.trim()}>{stepBusy ? "Adding…" : "Add task"}</button>
@@ -189,7 +190,7 @@ export function HomePage({ navigation } = {}) {
 
         <section className="home-activity" aria-labelledby="home-activity-title">
           <div className="home-section-head"><div><p className="home-section-label">Record</p><h2 id="home-activity-title">Recent activity</h2></div><Link to="/activity">View all</Link></div>
-          {activity.length ? <ul>{activity.map((item, index) => <li key={`${item.action}-${item.timestamp ?? item.at}-${index}`}><strong>{activityLabel(item.action)}</strong><small>{item.timestamp || item.at ? dateLabel(item.timestamp ?? item.at) : "Recorded activity"}</small></li>)}</ul>
+          {activity.length ? <ul>{activity.map((item, index) => <li key={`${item.action}-${item.timestamp ?? item.at}-${index}`}><strong>{activityLabel(item)}</strong><small>{item.timestamp || item.at ? dateLabel(item.timestamp ?? item.at) : "Recorded activity"}</small></li>)}</ul>
             : <p className="home-quiet">Activity will appear as you use your workspace.</p>}
         </section>
       </div>

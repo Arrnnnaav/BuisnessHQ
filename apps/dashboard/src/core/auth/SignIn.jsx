@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, session } from "../../services/api.js";
 import { downloadRecoveryCode } from "../../services/recovery.js";
 
@@ -25,6 +25,10 @@ export function SignIn({ onSignedIn }) {
       .finally(() => clearTimeout(timeout));
   };
   useEffect(() => { loadStatus(); }, []);
+  // Switching between sign in, create workspace and recovery: put focus on the first field,
+  // so keyboard users are not left on a link that has scrolled away.
+  const firstMode = useRef(true);
+  useEffect(() => { if (firstMode.current) { firstMode.current = false; return; } document.querySelector("#auth-name, #auth-email")?.focus(); }, [registerMode, recoveryMode]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -102,11 +106,11 @@ export function SignIn({ onSignedIn }) {
           {recoveryMode && <label htmlFor="auth-recovery-code">Recovery code<input id="auth-recovery-code" name="code" value={form.code} autoComplete="one-time-code" required disabled={busy}
             onChange={(event) => setForm({ ...form, code: event.target.value })} /></label>}
           <label htmlFor="auth-password">{recoveryMode ? "New password" : "Password"}<input id="auth-password" name="password" type="password" value={form.password}
-            autoComplete={registerMode || recoveryMode ? "new-password" : "current-password"} minLength={registerMode || recoveryMode ? 12 : undefined} required disabled={busy}
+            autoComplete={registerMode || recoveryMode ? "new-password" : "current-password"} minLength={registerMode || recoveryMode ? 12 : undefined} aria-describedby={registerMode || recoveryMode ? "auth-password-hint" : undefined} required disabled={busy}
             onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
           {recoveryMode && <label htmlFor="auth-confirm-password">Confirm new password<input id="auth-confirm-password" name="confirmPassword" type="password" value={form.confirmPassword} autoComplete="new-password" minLength={12} required disabled={busy}
             onChange={(event) => setForm({ ...form, confirmPassword: event.target.value })} /></label>}
-          {(registerMode || recoveryMode) && <p className="auth-hint">Use at least 12 characters.</p>}
+          {(registerMode || recoveryMode) && <p className="auth-hint" id="auth-password-hint">Use at least 12 characters.</p>}
           <button className="btn btn-primary" type="submit" disabled={busy}>
             {busy ? "Working…" : recoveryMode ? "Reset password" : registerMode ? "Create workspace" : "Sign in"}
           </button>

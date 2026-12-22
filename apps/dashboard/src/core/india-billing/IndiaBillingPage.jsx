@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { localDate } from "../local-date.js";
+import { GST_STATES } from "./gst-states.js";
+// Same calculator the server runs when the bill is issued, so the preview cannot disagree.
+import { calculateIndiaBill } from "../../../../../core/accounting/india-bill-calculator.mjs";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api.js";
 import {
@@ -6,7 +10,7 @@ import {
   parseAccountingAmount,
 } from "../accounting/accounting-money.js";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDate();
 const blankLine = () => ({
   description: "",
   hsnSac: "",
@@ -15,6 +19,7 @@ const blankLine = () => ({
   discount: "0",
   gstRate: "18",
 });
+const customerLabels = { name: "Customer name", address: "Customer address", gstin: "Customer GSTIN (if registered)", stateCode: "Customer state code (2 digits)" };
 const accountFields = [
   ["settlementAccountId", "Cash / settlement", "asset"],
   ["receivableAccountId", "Accounts receivable", "asset"],
@@ -47,22 +52,37 @@ export function IndiaBillingPage() {
     issueDate: today(),
     placeOfSupplyStateCode: "",
     settlement: "cash",
+    dueDate: localDate(30),
     customer: { name: "", address: "", gstin: "", stateCode: "" },
     notes: "",
     lines: [blankLine()],
   });
   const [templateName, setTemplateName] = useState("");
+  // Payment against a credit sale: which sale, and the payment being typed.
+  const [paying, setPaying] = useState(null);
+  const [payment, setPayment] = useState({ accountingDate: today(), amount: "", method: "cash", externalReference: "" });
   const [templateId, setTemplateId] = useState(null);
   const load = useCallback(async () => {
     setError("");
     try {
-      const [settings, templates, sales, accounts] = await Promise.all([
+      const [settings, templates, sales, accounts, profile] = await Promise.all([
         api.indiaBillingSettings(),
         api.indiaBillTemplates(),
         api.indiaSales(),
         api.accountingAccounts({ includeInactive: false }),
+        api.profile().catch(() => null),
       ]);
       setData({ settings, templates, sales: sales.data, accounts });
+      if (!settings) {
+        // First setup: pre-select accounts whose names match each box (the INR starter
+        // accounts include CGST/SGST/IGST/cess payable). The owner can still change them.
+        const pick = (type, pattern) => accounts.find((item) => item.type === type && pattern.test(item.name))?.id;
+        const guesses = { settlementAccountId: pick("asset", /\bcash\b/i), receivableAccountId: pick("asset", /receivable/i), revenueAccountId: pick("revenue", /sales|revenue/i), cgstAccountId: pick("liability", /\bcgst\b/i), sgstAccountId: pick("liability", /\bsgst\b/i), igstAccountId: pick("liability", /\bigst\b/i), cessAccountId: pick("liability", /\bcess\b/i) };
+        // Seller details start from Business Profile (one place for name, address and GSTIN).
+        const gstin = String(profile?.gstin ?? "").trim().toUpperCase();
+        const address = [profile?.address, profile?.city, profile?.state, profile?.postalCode].filter(Boolean).join(", ");
+        setConfig((current) => ({ ...current, supplier: { ...current.supplier, legalName: current.supplier.legalName || profile?.legalName || profile?.businessName || "", address: current.supplier.address || address, gstin: current.supplier.gstin || gstin, stateCode: current.supplier.stateCode || (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : ""), phone: current.supplier.phone || profile?.phone || "", email: current.supplier.email || profile?.email || "" }, accounts: Object.fromEntries(Object.entries(guesses).filter(([, id]) => id)) }));
+      }
       if (settings) {
         setConfig(settings);
         setBill((current) => ({
@@ -130,6 +150,7 @@ export function IndiaBillingPage() {
       () =>
         api.issueIndiaSale({
           ...bill,
+          dueDate: bill.settlement === "credit" ? bill.dueDate : undefined,
           lines,
           idempotencyKey: `bill:${crypto.randomUUID()}`,
         }),
@@ -142,6 +163,13 @@ export function IndiaBillingPage() {
         notes: "",
         lines: [blankLine()],
       }));
+  };
+  const recordPayment = async (event) => {
+    event.preventDefault();
+    let amountMinor;
+    try { amountMinor = parseAccountingAmount(payment.amount, "INR"); } catch (cause) { setError(cause.message); return; }
+    const result = await run("payment", () => api.recordIndiaSalePayment(paying.id, { ...payment, amountMinor, idempotencyKey: `bill-payment:${crypto.randomUUID()}` }), "Payment recorded.");
+    if (result) setPaying(null);
   };
   const saveTemplate = async () => {
     let lines;
@@ -219,6 +247,7 @@ export function IndiaBillingPage() {
     );
   return (
     <section className="billing-page">
+      <datalist id="gst-states">{GST_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</datalist>
       <header className="page-heading">
         <div>
           <p className="eyebrow">India sales</p>
@@ -257,12 +286,13 @@ export function IndiaBillingPage() {
                     legalName: "Legal / trade name",
                     address: "Address",
                     gstin: "GSTIN (optional)",
-                    stateCode: "State code",
+                    stateCode: "Your state code (2 digits, e.g. 27 Maharashtra)",
                     phone: "Phone",
                     email: "Email",
                   }[key]
                 }
                 <input
+                  list={key === "stateCode" ? "gst-states" : undefined}
                   required={["legalName", "address", "stateCode"].includes(key)}
                   maxLength={key === "gstin" ? 15 : 500}
                   value={value}
@@ -414,9 +444,22 @@ export function IndiaBillingPage() {
                   <option value="credit">Credit sale</option>
                 </select>
               </label>
+              {bill.settlement === "credit" ? (
+                <label>
+                  Payment due by
+                  <input
+                    type="date"
+                    required
+                    min={bill.issueDate}
+                    value={bill.dueDate}
+                    onChange={(event) => setBill({ ...bill, dueDate: event.target.value })}
+                  />
+                </label>
+              ) : null}
               <label>
-                Place of supply code
+                Place of supply (state code where the customer is)
                 <input
+                  list="gst-states"
                   required={bill.mode === "gst_tax_invoice"}
                   maxLength="2"
                   value={bill.placeOfSupplyStateCode}
@@ -430,8 +473,9 @@ export function IndiaBillingPage() {
               </label>
               {Object.entries(bill.customer).map(([key, value]) => (
                 <label key={key}>
-                  Customer {key}
+                  {customerLabels[key]}
                   <input
+                    list={key === "stateCode" ? "gst-states" : undefined}
                     required={key === "name"}
                     maxLength="500"
                     value={value}
@@ -466,7 +510,7 @@ export function IndiaBillingPage() {
                   <legend>Item {index + 1}</legend>
                   {[
                     ["description", "Description"],
-                    ["hsnSac", "HSN/SAC"],
+                    ["hsnSac", "HSN/SAC code (ask your CA if unsure)"],
                     ["quantity", "Quantity"],
                     ["unitPrice", "Unit price ₹"],
                     ["discount", "Discount ₹"],
@@ -527,12 +571,38 @@ export function IndiaBillingPage() {
                 }
               />
             </label>
+            {(() => {
+              let preview = null;
+              try { preview = calculateIndiaBill({ ...bill, lines: normalizedLines(), supplierStateCode: config.supplier.stateCode }).totals; } catch { preview = null; }
+              return preview ? (
+                <div className="billing-preview" role="status" aria-label="Bill totals before issuing">
+                  <span>Taxable {money(preview.taxableMinor, "INR")}</span>
+                  {preview.cgstMinor ? <span>CGST {money(preview.cgstMinor, "INR")}</span> : null}
+                  {preview.sgstMinor ? <span>SGST {money(preview.sgstMinor, "INR")}</span> : null}
+                  {preview.igstMinor ? <span>IGST {money(preview.igstMinor, "INR")}</span> : null}
+                  {preview.cessMinor ? <span>Cess {money(preview.cessMinor, "INR")}</span> : null}
+                  <strong>Total {money(preview.totalMinor, "INR")}</strong>
+                  <small className="muted">Check these before issuing: an issued bill cannot be changed.</small>
+                </div>
+              ) : <p className="muted">Fill in the items to see the tax and total before issuing.</p>;
+            })()}
             <button className="btn btn-primary" disabled={Boolean(busy)}>
               {busy === "issue" ? "Issuing…" : "Issue and record sale"}
             </button>
           </form>
         </>
       )}
+      {paying ? (
+        <form className="accounting-panel receivables-form" onSubmit={recordPayment}>
+          <h2>Record payment for {paying.number} · {paying.customerSnapshot.name}</h2>
+          <p className="muted">Still owed: {money(paying.outstandingMinor ?? 0, "INR")}</p>
+          <label>Date<input type="date" required min={paying.issueDate} value={payment.accountingDate} onChange={(event) => setPayment({ ...payment, accountingDate: event.target.value })} /></label>
+          <label>Amount (INR)<input required inputMode="decimal" value={payment.amount} onChange={(event) => setPayment({ ...payment, amount: event.target.value })} /></label>
+          <label>Method<select value={payment.method} onChange={(event) => setPayment({ ...payment, method: event.target.value })}><option value="cash">Cash</option><option value="bank">Bank / UPI</option><option value="external">Other</option></select></label>
+          <label>Reference{payment.method === "cash" ? " (optional)" : ""}<input required={payment.method !== "cash"} maxLength="200" value={payment.externalReference} onChange={(event) => setPayment({ ...payment, externalReference: event.target.value })} /></label>
+          <div className="brain-form-actions"><button className="btn btn-primary" disabled={Boolean(busy)}>{busy === "payment" ? "Saving…" : "Save payment"}</button><button type="button" className="btn" onClick={() => setPaying(null)}>Cancel</button></div>
+        </form>
+      ) : null}
       <section className="accounting-panel">
         <h2>Sales history</h2>
         {data.sales.length ? (
@@ -545,6 +615,7 @@ export function IndiaBillingPage() {
                   <th>Customer</th>
                   <th>Status</th>
                   <th>Total</th>
+                  <th>Still owed</th>
                   <th></th>
                 </tr>
               </thead>
@@ -556,7 +627,17 @@ export function IndiaBillingPage() {
                     <td>{sale.customerSnapshot.name}</td>
                     <td>{sale.status}</td>
                     <td>{money(sale.totals.totalMinor, "INR")}</td>
+                    <td>{sale.settlement === "credit" ? `${money(sale.outstandingMinor ?? 0, "INR")}${sale.outstandingMinor > 0 ? ` · due ${sale.dueDate}` : ""}` : "Paid"}</td>
                     <td>
+                      {sale.settlement === "credit" && sale.status === "issued" && sale.outstandingMinor > 0 ? (
+                        <button
+                          className="btn btn-quiet"
+                          aria-label={`Record payment for ${sale.number}`}
+                          onClick={() => { setPaying(sale); setPayment({ accountingDate: today(), amount: "", method: "cash", externalReference: "" }); }}
+                        >
+                          Record payment
+                        </button>
+                      ) : null}
                       <button
                         className="btn btn-quiet"
                         disabled={sale.status !== "issued"}

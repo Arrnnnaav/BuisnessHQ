@@ -18,7 +18,7 @@ import { NO, YES } from "./confirm-words.js";
 const SpeechRecognition = typeof window !== "undefined" ? window.SpeechRecognition ?? window.webkitSpeechRecognition : undefined;
 const canRecord = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== "undefined";
 const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
-const EXAMPLES = ["What can I do here?", "Open invoices", "How do I record a supplier bill?", "Remind me to call the printer on Friday", "Where is the save button?"];
+const EXAMPLES = ["What can I do here?", "Who do I need to follow up with?", "What appointments do I have today?", "Open invoices", "Remind me to call the printer on Friday", "Where is the save button?"];
 
 const blobToBase64 = (blob) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -242,7 +242,17 @@ export function GuidePanel({ open, onClose, navigation }) {
   sendRef.current = ask;
 
   const send = (event) => { event.preventDefault(); const text = input.trim(); setInput(""); ask(text); };
-  const close = () => { voice.cancel(); onClose(); };
+  // Keyboard: focus the question box on open, Escape closes, focus returns to the launcher.
+  const close = () => { voice.cancel(); onClose(); requestAnimationFrame(() => document.querySelector(".guide-launcher")?.focus()); };
+  const inputRef = useRef(null);
+  const closeRef = useRef(close); closeRef.current = close;
+  useEffect(() => {
+    if (!open) return undefined;
+    inputRef.current?.focus();
+    const onKey = (event) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector(".pointai-layer")) closeRef.current(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   if (!open) return null;
 
@@ -326,7 +336,7 @@ export function GuidePanel({ open, onClose, navigation }) {
           <button type="button" className={`btn guide-mic${voice.listening ? " is-listening" : ""}`} onClick={voice.listen} disabled={busy}
                   aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Speak to the assistant"}>🎤</button>
         )}
-        <input value={input} onChange={(event) => setInput(event.target.value)}
+        <input ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)}
                placeholder="Ask, or say what you need" aria-label="Ask the assistant" />
         <button className="btn btn-primary" type="submit" disabled={busy}>Ask</button>
       </form>

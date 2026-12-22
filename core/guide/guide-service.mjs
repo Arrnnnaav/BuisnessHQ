@@ -174,6 +174,24 @@ const withRisk = (action) => ({ ...action, risk: RISK[action.type] ?? "confirm" 
 const OWNER_ONLY = /^\s*(please\s+)?((can|could|would|will) you\s+)?(pay|transfer|refund|send|publish|post|delete|remove|approve|reject|reverse|lock|wipe|reset|share|change (my |the )?password|record (a )?payment|issue)\b/i;
 const HOW_TO = /\b(how (do|can|should|would) (i|we)|how to|steps to|walk me through|teach me|explain how)\b/i;
 const NAVIGATE = /^\s*(please\s+)?(open|go to|go back to|take me to|switch to|navigate to)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:page|screen|tab))?[\s.!?]*$/i;
+// Same calendar rules as the dashboard's follow-up inbox (plugins/customer-work/follow-up-date.js),
+// copied because the packaged desktop app ships only the built dashboard, not its source.
+function localCalendarDate(value, timeZone) {
+  if (!value) return "";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value); if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date); const part = (type) => parts.find((item) => item.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+function followUpWindow(value, now, timeZone) {
+  const due = localCalendarDate(value, timeZone); if (!due) return "unplanned";
+  const today = localCalendarDate(now, timeZone); const last = new Date(`${today}T00:00:00Z`); last.setUTCDate(last.getUTCDate() + 7);
+  return due < today ? "overdue" : due <= last.toISOString().slice(0, 10) ? "upcoming" : "later";
+}
+
+// Questions about the owner's own records, answered from those records without an AI model.
+const FOLLOW_UPS = /\b(overdue|follow[- ]?ups?|chase|who (do|should) i (call|contact|follow up|chase))\b/i;
+const APPOINTMENTS = /\b(appointments?|bookings?|schedule|diary)\b/i;
 const REMIND = /^\s*(?:please\s+)?(?:remind me to|add (?:a )?(?:task|reminder|to-?do)(?: to)?:?)\s+(.+?)[\s.!?]*$/i;
 
 // Words that mean "I want to do a thing" rather than "explain this screen".
@@ -186,13 +204,46 @@ const POINTING_HINTS = /\b(where|which button|show me|point me|find the|can'?t f
 const SETUP_HINTS = [{ id: "search-console", terms: /search console|google search/i }, { id: "wordpress", terms: /wordpress|staging site/i }, { id: "email", terms: /email|mailbox/i }];
 
 export class GuideService {
-  constructor({ lifecycle, tasks, ai, audit, pluginManager } = {}) {
+  constructor({ lifecycle, tasks, ai, audit, pluginManager, records = null, timeZoneFor = () => undefined } = {}) {
+    this.records = records; this.timeZoneFor = timeZoneFor;
     this.lifecycle = lifecycle;
     this.tasks = tasks;
     this.ai = ai;
     this.audit = audit;
     this.recommender = new CapabilityRecommender({ pluginManager }).build();
     this.actions = new GuideActions({ lifecycle, tasks, audit });
+  }
+
+  // Counts and names from the owner's CRM. Read-only; null when the question is not about
+  // follow-ups or appointments or when the CRM is not available.
+  #recordsAnswer(tenantId, text) {
+    if (!this.records) return null;
+    const list = (kind) => { try { return this.records(tenantId, kind) ?? null; } catch { return null; } };
+    const timeZone = this.timeZoneFor(tenantId); const now = new Date(); const people = new Map((list("contacts") ?? []).map((person) => [person.id, person.name])); const nameOf = (item) => people.get(item.contactId) ?? item.contactSnapshot?.name ?? item.title; const names = (items, pick) => items.slice(0, 5).map(pick).join(", ") + (items.length > 5 ? ` and ${items.length - 5} more` : "");
+    if (APPOINTMENTS.test(text)) {
+      const appointments = list("appointments"); if (!appointments) return null;
+      const tomorrow = /tomorrow/i.test(text); const day = localCalendarDate(new Date(now.getTime() + (tomorrow ? 86400000 : 0)), timeZone); const label = tomorrow ? "tomorrow" : "today";
+      const due = appointments.filter((item) => !["cancelled", "completed"].includes(item.status) && localCalendarDate(item.startAt, timeZone) === day).sort((left, right) => left.startAt.localeCompare(right.startAt));
+      const time = (item) => `${new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone }).format(new Date(item.startAt))} ${nameOf(item)}`;
+      return { kind: "answer", text: due.length ? `${due.length} appointment${due.length === 1 ? "" : "s"} ${label}: ${names(due, time)}.` : `No appointments ${label}.`, actions: [withRisk({ type: "navigation.open", route: "/apps/crm?view=appointments", label: "Open appointments" })] };
+    }
+    if (FOLLOW_UPS.test(text)) {
+      const leads = list("leads"); if (!leads) return null;
+      const open = leads.filter((lead) => !["won", "lost"].includes(lead.status));
+      const overdue = open.filter((lead) => followUpWindow(lead.followUpDate || lead.dueAt, now, timeZone) === "overdue");
+      const todayKey = localCalendarDate(now, timeZone); const dueOf = (lead) => localCalendarDate(lead.followUpDate || lead.dueAt, timeZone);
+      const upcoming = open.filter((lead) => followUpWindow(lead.followUpDate || lead.dueAt, now, timeZone) === "upcoming").sort((left, right) => dueOf(left).localeCompare(dueOf(right)));
+      const dueToday = upcoming.filter((lead) => dueOf(lead) === todayKey); const later = upcoming.filter((lead) => dueOf(lead) !== todayKey);
+      const who = nameOf; const day = (lead) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${dueOf(lead)}T12:00:00Z`));
+      const parts = [
+        overdue.length ? `${overdue.length} overdue: ${names(overdue, who)}.` : "Nothing overdue.",
+        dueToday.length ? `Due today: ${names(dueToday, who)}.` : "",
+        later.length ? `Next 7 days: ${names(later, (lead) => `${who(lead)} (${day(lead)})`)}.` : "",
+      ].filter(Boolean);
+      const text2 = overdue.length || upcoming.length ? parts.join(" ") : "Nothing overdue and nothing due in the next 7 days.";
+      return { kind: "answer", text: text2, actions: [withRisk({ type: "navigation.open", route: overdue.length ? "/apps/crm?view=leads&followup=overdue" : "/apps/crm?view=leads", label: "Open follow-ups" })] };
+    }
+    return null;
   }
 
   // The context package (spec section 32). Deliberately small: what page the owner is on,
@@ -397,6 +448,9 @@ export class GuideService {
       this.actions.validate(tenantId, action);
       return { kind: "confirm", text: `Add "${action.title}" to your tasks? Say yes or press Add task.`, actions: [action] };
     }
+
+    const answer = this.#recordsAnswer(tenantId, trimmed);
+    if (answer) return answer;
 
     const setup = SETUP_HINTS.find((item) => item.terms.test(trimmed));
     if (setup && /connect|setup|set up|configure|guide|help/i.test(trimmed)) {

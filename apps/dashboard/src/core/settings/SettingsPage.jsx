@@ -1,4 +1,5 @@
 import { api, session } from "../../services/api.js";
+import { localDate } from "../local-date.js";
 import { downloadRecoveryCode } from "../../services/recovery.js";
 import { useEffect, useRef, useState } from "react";
 import { CustomerSyncSettings } from "./CustomerSyncSettings.jsx";
@@ -81,7 +82,7 @@ export function SettingsPage() {
     try {
       const snapshot = await api.workspaceExport();
       const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }));
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `businessos-workspace-${new Date().toISOString().slice(0, 10)}.json`; anchor.click(); URL.revokeObjectURL(url);
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `businessos-workspace-${localDate()}.json`; anchor.click(); URL.revokeObjectURL(url);
       setNotice("Core workspace data downloaded. Provider keys and site files are excluded.");
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }

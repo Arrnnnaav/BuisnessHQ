@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="bos-follow-up-day-") as root:
             page.clock.fast_forward("02:00")
             inbox.get_by_text("Overdue: 1", exact=True).wait_for(timeout=3000)
             legacy = page.locator("article", has=page.get_by_role("heading", name="Legacy follow-up"))
-            legacy.get_by_text("Follow up: 2026-12-02", exact=True).wait_for()
+            legacy.get_by_text("Follow up: Today", exact=True).wait_for()  # 2026-12-02 in New York
             page.get_by_role("button", name="Edit Legacy follow-up").click()
             assert page.get_by_label("Next follow-up date", exact=True).input_value() == "2026-12-02"
             page.get_by_role("button", name="Cancel edit").click()

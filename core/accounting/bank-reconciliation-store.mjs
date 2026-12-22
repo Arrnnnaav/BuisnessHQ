@@ -116,7 +116,7 @@ function validateState(state) {
       const total = statement.lines.reduce((sum, line) => sum + line.amountMinor, 0);
       if (total !== statement.closingBalanceMinor - statement.openingBalanceMinor) fail("Invalid bank statement balance state");
       for (const line of statement.lines) {
-        if (line.match?.status === "matched") { if (used.has(line.match.entryId)) fail("A journal is matched to two statement lines"); used.add(line.match.entryId); }
+        if (line.match?.status === "matched") for (const id of matchIds(line.match)) { if (used.has(id)) fail("A journal is matched to two statement lines"); used.add(id); }
       }
       if (statement.status === "reconciled" && (!statement.receipt || statement.receipt.receiptDigest !== sha256(receiptBody(statement.receipt)))) fail("Invalid bank reconciliation receipt");
     }
@@ -125,6 +125,9 @@ function validateState(state) {
 }
 
 const receiptBody = ({ receiptDigest, ...body }) => body;
+
+// Journals a statement line is matched to: one, or several for a grouped match.
+const matchIds = (match) => match?.entryIds ?? (match?.entryId ? [match.entryId] : []);
 
 export class BankReconciliationStore {
   #pending = Promise.resolve();
@@ -171,10 +174,10 @@ export class BankReconciliationStore {
   // the bank line, so they count as unmatched and may be matched or recorded again.
   #staleLines(ownerId, statement) {
     const excluded = new Set(this.#bankEntries(ownerId, statement.bankAccountId).filter((entry) => entry.excluded).map((entry) => entry.id));
-    return new Set(statement.lines.filter((line) => line.match?.status === "matched" && excluded.has(line.match.entryId)).map((line) => line.id));
+    return new Set(statement.lines.filter((line) => line.match?.status === "matched" && matchIds(line.match).some((id) => excluded.has(id))).map((line) => line.id));
   }
 
-  #used(owner) { return new Set(owner.statements.flatMap((statement) => statement.lines).filter((line) => line.match?.entryId).map((line) => line.match.entryId)); }
+  #used(owner) { return new Set(owner.statements.flatMap((statement) => statement.lines).flatMap((line) => matchIds(line.match))); }
 
   #find(owners, ownerId, statementId, { open = true } = {}) {
     const statement = ownerState(owners, ownerId)?.statements.find((item) => item.id === statementId);
@@ -276,6 +279,36 @@ export class BankReconciliationStore {
     });
   }
 
+  // One bank line can stand for several book entries (a batch deposit, a card settlement, an
+  // EMI booked as two journals). Offer unused entries on the same side of the bank, smaller than
+  // the line, within a month; the owner ticks the ones that add up to it.
+  groupCandidates(ownerId, statementId, lineId) {
+    assertOwner(ownerId);
+    const statement = this.#find(this.owners, ownerId, statementId, { open: false });
+    const line = statement.lines.find((item) => item.id === lineId); if (!line) fail("Statement line not found", 404);
+    const used = this.#used(ownerState(this.owners, ownerId));
+    return this.#bankEntries(ownerId, statement.bankAccountId).filter((entry) => !entry.excluded && !used.has(entry.id) && Math.sign(entry.effectMinor) === Math.sign(line.amountMinor) && Math.abs(entry.effectMinor) < Math.abs(line.amountMinor) && daysApart(entry.accountingDate, line.date) <= 31)
+      .sort((left, right) => daysApart(left.accountingDate, line.date) - daysApart(right.accountingDate, line.date)).slice(0, 50);
+  }
+
+  async matchGroup(ownerId, statementId, lineId, entryIds) {
+    assertOwner(ownerId);
+    if (!Array.isArray(entryIds) || entryIds.length < 2 || entryIds.length > 20 || new Set(entryIds).size !== entryIds.length) fail("Choose from 2 to 20 different journals");
+    const statement = this.#find(this.owners, ownerId, statementId);
+    const line = statement.lines.find((item) => item.id === lineId); if (!line) fail("Statement line not found", 404);
+    const entries = this.#bankEntries(ownerId, statement.bankAccountId); let sum = 0;
+    for (const id of entryIds) { const entry = entries.find((item) => item.id === id); if (!entry) fail("A chosen journal does not touch this bank account", 404); if (entry.excluded) fail("A reversed journal (or its reversal) cannot match a bank line"); sum += entry.effectMinor; }
+    if (sum !== line.amountMinor) fail("The chosen journals do not add up to the statement line");
+    const stale = this.#staleLines(ownerId, statement);
+    return this.#commit((owners) => {
+      const current = this.#find(owners, ownerId, statementId); const target = current.lines.find((item) => item.id === lineId);
+      if (target.match && !stale.has(target.id)) fail("This line is already matched; unmatch it first", 409);
+      const used = this.#used(ownerState(owners, ownerId)); if (entryIds.some((id) => used.has(id))) fail("A chosen journal is already matched to another bank line", 409);
+      target.match = { status: "matched", kind: "journal", entryId: entryIds[0], entryIds: [...entryIds], matchedAt: this.clock() };
+      return target;
+    });
+  }
+
   async unmatch(ownerId, statementId, lineId) {
     assertOwner(ownerId);
     const stale = this.#staleLines(ownerId, this.#find(this.owners, ownerId, statementId));
@@ -353,7 +386,7 @@ export class BankReconciliationStore {
         // opening balance or older activity is missing from the books.
         differenceMinor: ledgerBalanceMinor - outstandingMinor - current.closingBalanceMinor,
         outstandingEntryIds: outstanding.map((entry) => entry.id),
-        matches: current.lines.map((line) => [line.id, line.match.entryId]),
+        matches: current.lines.map((line) => [line.id, line.match.entryIds ?? line.match.entryId]),
         completedAt: this.clock(),
       };
       current.receipt = { ...body, receiptDigest: sha256(body) };

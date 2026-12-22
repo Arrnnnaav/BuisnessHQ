@@ -827,7 +827,7 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
             search_lead.wait_for(timeout=5000)
             assert csv_lead.count() == 0
             search.fill("")
-            assert f"Follow up: {today}" in csv_lead.inner_text()
+            assert "Follow up: Today" in csv_lead.inner_text()
             with page.expect_download() as leads_download:
                 page.get_by_role("button", name="Export all leads CSV").click()
             assert leads_download.value.suggested_filename == "businessos-leads.csv"
@@ -1832,7 +1832,7 @@ with tempfile.TemporaryDirectory(prefix="businessos-research-ui-") as root:
             page.reload(wait_until="domcontentloaded")
             page.get_by_role("heading", name="Follow up after log failure").wait_for()
             date_text = page.evaluate(
-                "new Intl.DateTimeFormat(undefined, {timeZone:'UTC'}).format(new Date('2026-12-01T00:00:00Z'))"
+                "new Intl.DateTimeFormat(undefined, {weekday:'short', day:'numeric', month:'short', year:'numeric', timeZone:'UTC'}).format(new Date('2026-12-01T00:00:00Z'))"
             )
             assert (
                 f"due {date_text}"

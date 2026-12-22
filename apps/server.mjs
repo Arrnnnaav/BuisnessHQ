@@ -44,13 +44,14 @@ import { taskSyncAction } from "./task-sync-api.mjs";
 
 const syncPairingActions = new Set(["request", "inspect", "invite", "accept", "code", "confirm", "cancel-request", "disconnect", "retry-invitation"]);
 const syncExchangeActions = new Set(["send", "review", "receive", "checkpoint", "commit"]);
-const profileTextFields = new Set(["businessName", "legalName", "industry", "description", "website", "email", "phone", "whatsapp", "address", "city", "state", "country", "postalCode", "timezone", "currency", "aiMode", "localModel"]);
+const profileTextFields = new Set(["businessName", "legalName", "industry", "description", "website", "email", "phone", "whatsapp", "address", "city", "state", "country", "postalCode", "timezone", "currency", "aiMode", "localModel", "gstin"]);
 const quoteSellerFields = new Set(["businessName", "legalName", "email", "phone", "address", "city", "state", "country", "postalCode"]);
 const boundedStrings = (value) => Array.isArray(value) && value.length <= 100 && value.every((item) => typeof item === "string" && item.length <= 1000);
 function validProfileUpdate(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   return Object.entries(input).every(([key, value]) => {
-    if (profileTextFields.has(key)) return typeof value === "string" && value.length <= (quoteSellerFields.has(key) ? 500 : 10000) && (key !== "aiMode" || ["balanced", "private", "quality", "economical"].includes(value));
+    if (profileTextFields.has(key)) return typeof value === "string" && value.length <= (quoteSellerFields.has(key) ? 500 : 10000) && (key !== "aiMode" || ["balanced", "private", "quality", "economical"].includes(value)) && (key !== "gstin" || value === "" || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value));
+    if (key === "financialYearStartMonth") return Number.isInteger(value) && value >= 1 && value <= 12;
     if (key === "serviceAreas" || key === "goals") return boundedStrings(value);
     if (key === "hours") return value !== null && typeof value === "object" && !Array.isArray(value);
     if (key === "brandVoice") return value !== null && typeof value === "object" && !Array.isArray(value) && Object.entries(value).every(([part, entry]) => part === "tone" ? typeof entry === "string" && entry.length <= 1000 : ["do", "avoid"].includes(part) && boundedStrings(entry));
@@ -223,7 +224,9 @@ const gbp = new GbpAutoPost({ stateFile: resolve(dataRoot, "gbp-posts.json"), te
 const customerPlugins = { contacts: "crm", leads: "crm", appointments: "crm", booking_slots: "crm", projects: "projects", quotes: "quotations" };
 // The Guide is core (ruling R5): available on a workspace with nothing installed, which
 // is exactly when an owner needs to be told what to install.
-const guide = new GuideService({ lifecycle, tasks, ai, audit, pluginManager: plugins });
+// The assistant reads (never writes) CRM leads and appointments to answer "who is overdue?".
+const guideProfileZones = new Map();
+const guide = new GuideService({ lifecycle, tasks, ai, audit, pluginManager: plugins, records: (tenantId, kind) => lifecycle.list(tenantId).some((record) => record.pluginId === "crm" && record.state === "enabled") ? customerWork.list(tenantId, kind) : null, timeZoneFor: (tenantId) => guideProfileZones.get(tenantId) });
 // Internal PointAI. Element values never reach here: the browser does not collect them and
 // the matcher strips anything that arrives anyway (guide spec section 23).
 const pointai = new ElementMatcher({ ai, audit });
@@ -480,6 +483,7 @@ async function handleRequest(req, res) {
     if (url.pathname === "/api/guide/message" && req.method === "POST") {
       await workspaceFor(user); const input = await body(req);
       // The model follows the owner's AI mode; with no AI ready the Guide stays deterministic.
+      guideProfileZones.set(user.id, (await tenants.get(user)).profile.timezone || undefined);
       return json(res, await guide.message(user.id, { text: input.text, route: input.route }, { generate: await generatorFor(user, "guide") }));
     }
     // Free offline voice: one-time model download the browser then runs locally.
@@ -569,6 +573,8 @@ async function handleRequest(req, res) {
     if (indiaTemplateRoute && req.method === "DELETE") { const result = await indiaBilling.deleteTemplate(user.id, decodeURIComponent(indiaTemplateRoute[1])); return json(res, auditSavedAction(audit, { action: "india-billing.template-deleted", ownerId: user.id, templateId: result.id }, result)); }
     if (url.pathname === "/api/india-billing/sales" && req.method === "GET") return json(res, indiaBilling.listSales(user.id));
     if (url.pathname === "/api/india-billing/sales" && req.method === "POST") { const result = await indiaBilling.issue(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.sale-issued", ownerId: user.id, saleId: result.id, journalId: result.ledgerJournalId }, result), 201); }
+    const indiaReceiptRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)\/receipts$/);
+    if (indiaReceiptRoute && req.method === "POST") { const result = await indiaBilling.recordReceipt(user.id, decodeURIComponent(indiaReceiptRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.payment-recorded", ownerId: user.id, saleId: result.id }, result), 201); }
     const indiaSaleRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)(?:\/(print))?$/);
     if (indiaSaleRoute && req.method === "GET") { const sale = indiaBilling.getSale(user.id, decodeURIComponent(indiaSaleRoute[1])); if (!sale) return json(res, { error: "Sale not found" }, 404); if (!indiaSaleRoute[2]) return json(res, sale); const output = printableIndiaBill(sale); audit.record({ action: "india-billing.sale-printed", ownerId: user.id, saleId: sale.id }); res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `inline; filename="${sale.number.replace("/", "-")}.html"`, "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" }); res.end(output); return; }
 
@@ -584,7 +590,13 @@ async function handleRequest(req, res) {
       const integer = (name, fallback) => { const value = url.searchParams.get(name); if (value === null) return fallback; if (!/^\d+$/.test(value)) throw new Error(`${name} must be a nonnegative whole number`); return Number(value); };
       return json(res, receivables.listInvoices(user.id, { cursor: integer("cursor", 0), limit: integer("limit", 100) }));
     }
-    if (url.pathname === "/api/receivables/aging" && req.method === "GET") return json(res, receivables.aging(user.id, { asOf: url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10) }));
+    if (url.pathname === "/api/receivables/aging" && req.method === "GET") {
+      // Credit sales from Create Bill are money owed too: add them to the invoice aging so the
+      // Invoices page totals agree with the receivable balance in the books.
+      const asOf = url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10); const aging = receivables.aging(user.id, { asOf }); const bills = indiaBilling.creditAging(user.id, asOf);
+      for (const [key, bucket] of Object.entries(bills.buckets)) { aging.buckets[key].count += bucket.count; aging.buckets[key].totalMinor += bucket.totalMinor; }
+      return json(res, { ...aging, currency: aging.currency ?? (bills.totalOutstandingMinor ? ledger.trialBalance(user.id).functionalCurrency : null), totalOutstandingMinor: aging.totalOutstandingMinor + bills.totalOutstandingMinor, billsOutstandingMinor: bills.totalOutstandingMinor });
+    }
     if (url.pathname === "/api/receivables/overdue-tasks" && req.method === "POST") {
       const input = await body(req); const asOf = input.asOf; const cycle = typeof asOf === "string" ? asOf.slice(0, 7) : "";
       const overdue = receivables.overdueInvoices(user.id, { asOf }); const created = [];
@@ -595,7 +607,8 @@ async function handleRequest(req, res) {
     if (invoiceIssueRoute && req.method === "POST") {
       const quoteId = decodeURIComponent(invoiceIssueRoute[1]); const quote = customerWork.list(user.id, "quotes").find((item) => item.id === quoteId);
       if (!quote) return json(res, { error: "Accepted quote not found" }, 404);
-      const result = await receivables.issueFromQuote(user.id, quote, await body(req));
+      const billing = indiaBilling.settings(user.id); const taxSetup = billing ? { supplierStateCode: billing.supplier.stateCode, supplierGstin: billing.supplier.gstin, cgstAccountId: billing.accounts.cgstAccountId, sgstAccountId: billing.accounts.sgstAccountId, igstAccountId: billing.accounts.igstAccountId } : null;
+      const result = await receivables.issueFromQuote(user.id, quote, await body(req), taxSetup);
       return json(res, auditSavedAction(audit, { action: "receivables.invoice-issued", ownerId: user.id, invoiceId: result.id, quoteId, journalId: result.ledgerJournalId }, result), 201);
     }
     const settlementReversalRoute = url.pathname.match(/^\/api\/receivables\/invoices\/([^/]+)\/(payments|credits)\/([^/]+)\/reverse$/);
@@ -633,11 +646,13 @@ async function handleRequest(req, res) {
       if (req.method === "POST") { const result = await bankReconciliation.importStatement(user.id, await parseJsonBody(req, 4_000_000)); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.statement-imported", ownerId: user.id, statementId: result.id, lines: result.lines.length }, result), 201); }
       return json(res, { error: "Unsupported statement action" }, 405);
     }
-    const bankStatementRoute = url.pathname.match(/^\/api\/bank-reconciliation\/statements\/([^/]+)(?:\/(complete)|\/lines\/([^/]+)\/(match|unmatch|candidates|adjustment))?$/);
+    const bankStatementRoute = url.pathname.match(/^\/api\/bank-reconciliation\/statements\/([^/]+)(?:\/(complete)|\/lines\/([^/]+)\/(match|match-group|unmatch|candidates|group-candidates|adjustment))?$/);
     if (bankStatementRoute) {
       const statementId = decodeURIComponent(bankStatementRoute[1]); const lineId = bankStatementRoute[3] && decodeURIComponent(bankStatementRoute[3]); const action = bankStatementRoute[2] ?? bankStatementRoute[4];
       if (!action && req.method === "GET") return json(res, { statement: bankReconciliation.statement(user.id, statementId), suggestions: bankReconciliation.suggestions(user.id, statementId) });
       if (action === "candidates" && req.method === "GET") return json(res, bankReconciliation.candidates(user.id, statementId, lineId));
+      if (action === "group-candidates" && req.method === "GET") return json(res, bankReconciliation.groupCandidates(user.id, statementId, lineId));
+      if (action === "match-group" && req.method === "POST") { const { entryIds } = await body(req); const result = await bankReconciliation.matchGroup(user.id, statementId, lineId, entryIds); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-matched", ownerId: user.id, statementId, lineId, journalIds: entryIds }, result)); }
       if (action === "match" && req.method === "POST") { const { entryId } = await body(req); const result = await bankReconciliation.match(user.id, statementId, lineId, entryId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-matched", ownerId: user.id, statementId, lineId, journalId: entryId }, result)); }
       if (action === "unmatch" && req.method === "POST") { const result = await bankReconciliation.unmatch(user.id, statementId, lineId); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.line-unmatched", ownerId: user.id, statementId, lineId }, result)); }
       if (action === "adjustment" && req.method === "POST") { const result = await bankReconciliation.recordAdjustment(user.id, statementId, lineId, await body(req)); return json(res, auditSavedAction(audit, { action: "bank-reconciliation.adjustment-posted", ownerId: user.id, statementId, lineId, journalId: result.entry.id }, result), 201); }
@@ -985,7 +1000,7 @@ async function handleRequest(req, res) {
       const profile = await tenants.applyIndustryPack(user, pack);
       return json(res, auditSavedAction(audit, { action: "industry-pack.applied", ownerId: user.id, packId: pack.id, version: pack.version }, { profile, pack }));
     }
-    if (url.pathname === "/api/profile" && req.method === "PUT") { const input = await body(req); if (!validProfileUpdate(input)) return json(res, { error: "Check the profile fields; protected settings must be changed separately" }, 400); const profile = await tenants.updateProfile(user, input); const brain = await brains.get(user.id); const added = []; for (const [key, value] of Object.entries({ business_name: profile.businessName, industry: profile.industry, website: profile.website, location: [profile.city, profile.state, profile.country].filter(Boolean).join(", "), business_description: profile.description })) if (value && !brain.list().some((record) => record.key === key && record.value === value)) added.push(await brain.add({ type: "fact", key, value: String(value), source: "company profile", confidence: 1, status: "verified", tags: ["profile"] }, { verifiedBy: user.name })); await safeIndex(user.id, added.map(knowledgeDocument)); return json(res, profile); }
+    if (url.pathname === "/api/profile" && req.method === "PUT") { const input = await body(req); if (!validProfileUpdate(input)) return json(res, { error: typeof input?.gstin === "string" && input.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(input.gstin) ? "GSTIN should be 15 characters, like 27AAPFU0939F1ZV. Leave it empty if you are not registered for GST." : "Check the profile fields; protected settings must be changed separately" }, 400); const profile = await tenants.updateProfile(user, input); const brain = await brains.get(user.id); const added = []; for (const [key, value] of Object.entries({ business_name: profile.businessName, industry: profile.industry, website: profile.website, location: [profile.city, profile.state, profile.country].filter(Boolean).join(", "), business_description: profile.description })) if (value && !brain.list().some((record) => record.key === key && record.value === value)) added.push(await brain.add({ type: "fact", key, value: String(value), source: "company profile", confidence: 1, status: "verified", tags: ["profile"] }, { verifiedBy: user.name })); await safeIndex(user.id, added.map(knowledgeDocument)); return json(res, profile); }
     if (url.pathname === "/api/credentials" && req.method === "POST") { const input = await body(req); if (!input || typeof input !== "object" || Array.isArray(input) || !["ai", "gemini", "nvidia", "openrouter", "openai", "typesafe"].includes(input.provider) || typeof input.secret !== "string" || !input.secret.trim() || input.secret.length > 4096) throw new Error("Choose an AI provider and a valid API key"); await vault.set(user.id, input.provider, input.provider === "typesafe" ? input.secret.trim() : input.secret); audit.record({ action: "credential.configured", provider: input.provider, ownerId: user.id }); return json(res, { integrations: vault.status(user.id) }, 201); }
     if (url.pathname.match(/^\/api\/credentials\/(gemini|nvidia|openrouter|openai|typesafe)$/) && req.method === "DELETE") { const provider = url.pathname.split("/").at(-1); await vault.remove(user.id, provider === "gemini" ? ["gemini", "ai"] : provider); audit.record({ action: "credential.removed", provider, ownerId: user.id }); return json(res, { integrations: vault.status(user.id) }); }
     if (url.pathname === "/api/model-route" && req.method === "POST") { const input = await body(req); const status = await ai.status(); return json(res, aiRouteFor(user.id, status, input).route); }

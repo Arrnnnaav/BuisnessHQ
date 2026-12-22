@@ -90,6 +90,8 @@ jobs:
       - run: node scripts/desktop-sync-package-smoke.mjs
       - run: node --test tests/desktop-packaged-process-exit.test.mjs tests/desktop-packaged-shutdown.test.mjs
       - run: python tests/research-ui.e2e.py --packaged
+      - run: python tests/ocr-bill-ui.e2e.py --packaged
+      - run: python tests/catalog-ui.e2e.py --packaged
       - run: python tests/home-response-ui.e2e.py --packaged
       - run: python tests/follow-up-rollover.e2e.py --packaged
       - run: python tests/appointment-time.e2e.py --packaged
