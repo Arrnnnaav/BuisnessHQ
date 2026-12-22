@@ -8,25 +8,25 @@ This handoff is for a private, local deployment on a currently serviced Windows 
 
 Copy these files together to the other laptop:
 
-- `BusinessOS Portable 0.1.1.exe`
+- `BusinessOS Portable 0.1.2.exe`
 - `desktop-build.json`
 - `START_HERE.md`
 
-Double-click `BusinessOS Portable 0.1.1.exe`. It does not need an installation wizard or administrator access. The first launch can take longer while the application is unpacked.
+Double-click `BusinessOS Portable 0.1.2.exe`. It does not need an installation wizard or administrator access. The first launch can take longer while the application is unpacked.
 
 The word "portable" describes the executable, not the workspace. Owner data remains in `%APPDATA%\business-os\data` on that laptop so it survives moving or replacing the executable.
 
 ### Regular installation
 
-Copy `BusinessOS Setup 0.1.1.exe`, `desktop-build.json` and this guide. Double-click the setup file. It installs for the current Windows user and creates the normal application shortcuts. Ordinary uninstall is configured to preserve the workspace; still create an encrypted backup before uninstalling or upgrading.
+Copy `BusinessOS Setup 0.1.2.exe`, `desktop-build.json` and this guide. Double-click the setup file. It installs for the current Windows user and creates the normal application shortcuts. Ordinary uninstall is configured to preserve the workspace; still create an encrypted backup before uninstalling or upgrading.
 
 ## Verify the copied file
 
 Open PowerShell in the copied folder:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\BusinessOS Portable 0.1.1.exe'
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\BusinessOS Setup 0.1.1.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BusinessOS Portable 0.1.2.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BusinessOS Setup 0.1.2.exe'
 Get-Content -Raw '.\desktop-build.json'
 ```
 

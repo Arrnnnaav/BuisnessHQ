@@ -21,8 +21,8 @@ Record the full Windows edition, release and OS build from `winver`, plus a shor
 PowerShell can display, but not replace human review of, this evidence:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\BusinessOS Setup 0.1.1.exe'
-Get-AuthenticodeSignature -LiteralPath '.\BusinessOS Setup 0.1.1.exe' | Format-List Status,SignerCertificate
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BusinessOS Setup 0.1.2.exe'
+Get-AuthenticodeSignature -LiteralPath '.\BusinessOS Setup 0.1.2.exe' | Format-List Status,SignerCertificate
 Get-AuthenticodeSignature -LiteralPath "$env:LOCALAPPDATA\Programs\BusinessOS\BusinessOS.exe" | Format-List Status,SignerCertificate
 ```
 
