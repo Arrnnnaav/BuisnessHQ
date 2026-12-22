@@ -38,9 +38,9 @@ async function request(path, { method = "GET", body, signal } = {}) {
   return data;
 }
 
-async function requestText(path) {
+async function requestText(path, read = "text") {
   const token = session.get(); const response = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
-  const text = await response.text();
+  const text = response.ok ? await response[read]() : await response.text();
   if (!response.ok) { let message = `Request failed (${response.status})`; try { message = JSON.parse(text).error ?? message; } catch { /* The response is not JSON. */ } const error = new Error(message); error.status = response.status; if (response.status === 401) session.clear(); throw error; }
   return text;
 }
@@ -95,6 +95,8 @@ export const api = {
   lockAccountingPeriod: (input) => request("/api/accounting/periods/lock", { method: "POST", body: input }),
   accountingIntegrity: () => request("/api/accounting/integrity"),
   financialReports: ({ from, to, cash = [] }) => request(`/api/accounting/reports?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&cash=${encodeURIComponent(cash.join(","))}`),
+  gstSummary: ({ from, to }) => request(`/api/accounting/reports/gst?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  exportGstSummary: ({ from, to }) => requestText(`/api/accounting/reports/gst/export?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   exportFinancialReport: ({ type, from, to, cash = [] }) => requestText(`/api/accounting/reports/export?type=${encodeURIComponent(type)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&cash=${encodeURIComponent(cash.join(","))}`),
   receivablesSettings: () => request("/api/receivables/settings"),
   configureReceivables: (input) => request("/api/receivables/settings", { method: "PUT", body: input }),
@@ -125,6 +127,13 @@ export const api = {
   payablesBills: ({ cursor = 0, limit = 100 } = {}) => request(`/api/payables/bills?cursor=${cursor}&limit=${limit}`),
   payablesBill: (id) => request(`/api/payables/bills/${encodeURIComponent(id)}`),
   recordPayablesBill: (input) => request("/api/payables/bills", { method: "POST", body: input }),
+  savePayablesBillFile: (billId, file) => request(`/api/payables/bills/${encodeURIComponent(billId)}/file`, { method: "POST", body: file }),
+  payablesBillFile: (billId) => requestText(`/api/payables/bills/${encodeURIComponent(billId)}/file`, "blob"),
+  removePayablesBillFile: (billId) => request(`/api/payables/bills/${encodeURIComponent(billId)}/file`, { method: "DELETE" }),
+  recurring: () => request("/api/recurring"),
+  repeatMonthly: (kind, sourceId) => request("/api/recurring", { method: "POST", body: { kind, sourceId } }),
+  skipRecurring: (id, month) => request(`/api/recurring/${encodeURIComponent(id)}/skip`, { method: "POST", body: { month } }),
+  stopRecurring: (id) => request(`/api/recurring/${encodeURIComponent(id)}`, { method: "DELETE" }),
   recordPayablesPayment: (billId, input) => request(`/api/payables/bills/${encodeURIComponent(billId)}/payments`, { method: "POST", body: input }),
   reversePayablesPayment: (paymentId, input) => request(`/api/payables/payments/${encodeURIComponent(paymentId)}/reverse`, { method: "POST", body: input }),
   reversePayablesBill: (billId, input) => request(`/api/payables/bills/${encodeURIComponent(billId)}/reverse`, { method: "POST", body: input }),

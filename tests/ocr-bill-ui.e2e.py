@@ -1,5 +1,7 @@
-"""Fill a supplier bill from a picture, offline, under the desktop app's security policy."""
+"""Fill a supplier bill from a picture, keep the picture, repeat a bill and read the GST summary,
+offline, under the desktop app's security policy."""
 import base64
+from datetime import date, timedelta
 import os
 from pathlib import Path
 import re
@@ -56,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix="bos-ocr-bill-") as root:
                 return response.json()
 
             call("PUT", "/api/profile", {"currency": "INR"})
-            chart = [("1000", "Bank", "asset"), ("1200", "GST input credit", "asset"), ("2000", "Payable", "liability"), ("5000", "Expenses", "expense")]
+            chart = [("1000", "Bank", "asset"), ("1200", "GST input credit", "asset"), ("2000", "Payable", "liability"), ("5000", "Expenses", "expense"), ("4000", "Sales", "revenue")]
             ledger = call("POST", "/api/accounting/ledger", {"accounts": [{"code": code, "name": name, "type": kind} for code, name, kind in chart]})
             ids = {account["code"]: account["id"] for account in ledger["accounts"]}
             call("PUT", "/api/payables/settings", {"payableAccountId": ids["2000"], "expenseAccountId": ids["5000"], "settlementAccountId": ids["1000"], "inputTaxAccountId": ids["1200"]})
@@ -99,9 +101,60 @@ with tempfile.TemporaryDirectory(prefix="bos-ocr-bill-") as root:
             page.get_by_text("Supplier bill recorded.").wait_for()
             bill = call("GET", "/api/payables/bills")["data"][0]
             assert (bill["totalMinor"], bill["invoiceReference"]) == (1345200, "SGP/2026/0148"), bill
-            assert outside == [], f"the picture reader must stay offline: {outside}"
+
+            # The picture is kept with the bill and can be saved again as a file.
+            page.get_by_text("Photo saved").wait_for()
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Download", exact=True).click()
+            assert download.value.suggested_filename == f"{bill['number']}.png", download.value.suggested_filename
+            assert Path(download.value.path()).read_bytes() == picture["buffer"]
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.get_by_role("button", name="Remove", exact=True).click()
+            page.get_by_text("Bill file removed.").wait_for()
+            page.get_by_label("Add a photo or PDF of this bill").set_input_files({"name": "bill.pdf", "mimeType": "application/pdf", "buffer": digital})
+            page.get_by_text("PDF saved").wait_for()
+
+            # Last month's rent repeats: this month is prepared, and only the owner's click records it.
+            started_on = (date.today().replace(day=1) - timedelta(days=1)).replace(day=1).isoformat()
+            supplier = call("GET", "/api/payables/suppliers")[0]["id"]
+            rent = call("POST", "/api/payables/bills", {"supplierId": supplier, "invoiceReference": "RENT-1", "issueDate": started_on, "dueDate": started_on, "lines": [{"description": "Rent", "amountMinor": 1180050}], "taxMinor": 180050, "idempotencyKey": "rent-1"})
+            page.reload()
+            page.get_by_role("button", name=rent["number"]).click()
+            page.get_by_role("button", name="Repeat every month").click()
+            page.get_by_role("button", name=re.compile("^Review Shree Ganesh Paper Mart")).click()
+            assert (page.locator("form.billing-form").get_by_label("Amount (INR)", exact=True).input_value(), page.get_by_label("GST included in amount (optional)").input_value(), page.get_by_label("Issue date", exact=True).input_value()) == ("11800.50", "1800.50", date.today().replace(day=1).isoformat())
+            assert len(call("GET", "/api/payables/bills")["data"]) == 2, "a repeat must never record a bill by itself"
             if "--shot" in sys.argv:
                 page.screenshot(path=sys.argv[sys.argv.index("--shot") + 1], full_page=True)
+            page.get_by_label("Supplier invoice reference").fill("RENT-2")
+            page.get_by_role("button", name="Record supplier bill").click()
+            page.get_by_text("Supplier bill recorded.").wait_for()
+            page.get_by_text("Ready to check").wait_for(state="detached")
+            assert len(call("GET", "/api/payables/bills")["data"]) == 3
+
+            # A sale repeats the same way from Create bill.
+            tax = {key: ids["2000"] for key in ("cgstAccountId", "sgstAccountId", "igstAccountId", "cessAccountId")}
+            call("PUT", "/api/india-billing/settings", {"supplier": {"legalName": "Seller", "address": "Pune", "gstin": "", "stateCode": "27", "phone": "", "email": ""}, "accounts": {"settlementAccountId": ids["1000"], "receivableAccountId": ids["1200"], "revenueAccountId": ids["4000"], **tax}})
+            call("POST", "/api/india-billing/sales", {"mode": "gst_tax_invoice", "issueDate": started_on, "dueDate": started_on, "placeOfSupplyStateCode": "27", "customer": {"name": "Retainer Client", "address": "Pune", "gstin": "", "stateCode": "27"}, "settlement": "credit", "idempotencyKey": "sale-1", "notes": "", "lines": [{"description": "Retainer", "hsnSac": "9983", "quantity": 1, "unitMinor": 1000000, "discountMinor": 0, "gstRateBasisPoints": 1800}]})
+            page.goto(f"{origin}/billing")
+            page.get_by_role("button", name=re.compile("^Repeat B")).click()
+            page.get_by_role("button", name=re.compile("^Review Retainer Client")).click()
+            assert len(call("GET", "/api/india-billing/sales")["data"]) == 1
+            page.locator("form.billing-form button.btn-primary").click()
+            page.get_by_text("Bill issued and recorded as a sale.").wait_for()
+            page.get_by_text("Ready to check").wait_for(state="detached")
+            repeated = call("GET", "/api/india-billing/sales")["data"][1]
+            assert (repeated["totals"]["totalMinor"], repeated["issueDate"], repeated["customerSnapshot"]["name"]) == (1180000, date.today().replace(day=1).isoformat(), "Retainer Client"), repeated
+
+            page.goto(f"{origin}/financial-reports")
+            page.get_by_role("tab", name="GST summary").click()
+            page.get_by_role("heading", name="GST summary").wait_for()
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Download CSV").click()
+            assert "RENT-2" in Path(download.value.path()).read_text(encoding="utf-8")
+            if "--shot" in sys.argv:
+                page.screenshot(path=sys.argv[sys.argv.index("--shot") + 1].replace(".png", "-gst.png"), full_page=True)
+            assert outside == [], f"the picture reader must stay offline: {outside}"
             browser.close()
             print(f"Bill picture UI passed (first read {first:.1f}s, next {again:.1f}s)")
     finally:

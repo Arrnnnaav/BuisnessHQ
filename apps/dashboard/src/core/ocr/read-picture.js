@@ -19,12 +19,29 @@ export async function readPicture(file) {
   try { return await readImage(bitmap); } finally { bitmap.close(); }
 }
 
-function readImage(bitmap) {
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+// The copy that is kept with the bill. Large photos are made smaller so years of bills fit in a backup.
+export async function billCopy(file) {
+  let copy = file;
+  if (file.type !== "application/pdf" && file.size > 600_000) {
+    const bitmap = await createImageBitmap(file);
+    try { copy = await new Promise((resolve, reject) => { draw(bitmap, 2000).canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("This picture could not be saved."))), "image/jpeg", 0.8); }); } finally { bitmap.close(); }
+  }
+  if (copy.size > 8_000_000) throw new Error("This file is larger than 8 MB, so it cannot be kept.");
+  const url = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error("The file could not be read.")); reader.readAsDataURL(copy); });
+  return { mimeType: copy.type, dataBase64: url.slice(url.indexOf(",") + 1) };
+}
+
+function draw(bitmap, maxSide) {
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); // transparent screenshots
   context.imageSmoothingQuality = "high"; context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return { canvas, context };
+}
+
+function readImage(bitmap) {
+  const { canvas, context } = draw(bitmap, MAX_SIDE);
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
 
   worker ??= new Worker(new URL("./ocr-worker.js", import.meta.url), { type: "module" });
