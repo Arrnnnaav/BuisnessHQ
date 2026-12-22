@@ -59,11 +59,11 @@ function useKeepFocus() {
 }
 
 export function AppShell({ navigation, badges, company }) {
-  const { pathname } = useLocation();
+  const { pathname, key: visit } = useLocation();
   const [guideOpen, setGuideOpen] = useState(false);
   // Phone layout: the full menu opens from the bottom bar and closes after each move.
   const [navOpen, setNavOpen] = useState(false);
-  useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => { setNavOpen(false); }, [visit]); // also when the open page is chosen again
   // A new page starts at its top with focus on its heading, so keyboard and zoom users
   // (and screen readers) land on the page they opened. Not on first load.
   const firstRoute = useRef(true);

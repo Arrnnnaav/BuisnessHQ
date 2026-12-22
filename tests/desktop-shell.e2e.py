@@ -15,12 +15,19 @@ def wait_until(page, expression, timeout=30):
     # page.wait_for_function re-evaluates string predicates inside the page, which the
     # app's Content Security Policy (no 'unsafe-eval') blocks. Poll from Python instead.
     deadline = time.time() + timeout
-    while not page.evaluate(expression):
+    def ready():
+        try:
+            return page.evaluate(expression)
+        except Error as error:  # the window may still be loading its first page
+            if "Execution context was destroyed" not in str(error):
+                raise
+            return False
+    while not ready():
         if time.time() > deadline:
             raise TimeoutError(f"Timed out waiting for: {expression}")
         page.wait_for_timeout(100)
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 ELECTRON = ROOT / "node_modules" / "electron" / "dist" / "electron.exe"
@@ -33,7 +40,7 @@ HIGH_ZOOM = "--high-zoom" in sys.argv[1:]
 def nav_link(page, name):
     """A sidebar link. In the phone layout (high zoom) the sidebar opens from the bottom bar's Menu."""
     link = page.get_by_role("link", name=name, exact=True)
-    page.locator(".sidebar").get_by_role("link", name=name, exact=True, include_hidden=True).wait_for(state="attached")
+    page.locator(".sidebar a", has_text=name).first.wait_for(state="attached")
     menu = page.get_by_role("button", name="Menu", exact=True)
     if menu.is_visible() and not link.is_visible():
         menu.click()
