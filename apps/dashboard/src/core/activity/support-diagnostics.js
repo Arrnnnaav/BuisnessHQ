@@ -10,7 +10,7 @@ const allowed = new Set([
   "task-sync.send", "task-sync.receive", "task-sync.checkpoint", "task-sync.commit",
   "task-sync.pairing-failed", "task-sync.exchange-failed",
   "task-sync.cancel-request", "task-sync.disconnect", "task-sync.retry-invitation",
-  "semantic.index-deferred", "semantic.remove-deferred", "crm.research-searched", "crm.research-prospect-saved", "crm.research-search-unavailable", "crm.research-search-invalid-response",
+  "semantic.index-deferred", "semantic.remove-deferred", "crm.research-searched", "ask.web-searched", "ask.web-search-unavailable", "ask.web-search-invalid-response", "crm.research-prospect-saved", "crm.research-search-unavailable", "crm.research-search-invalid-response",
   "crm.acknowledgment-failed", "crm.follow-up-task-failed", "crm.email-task-failed", "crm.whatsapp-task-failed",
   "crm.reply-configured", "crm.reply-disconnected", "crm.whatsapp-configured", "crm.whatsapp-disconnected",
   "gbp.oauth-connected", "meta.oauth-connected", "workspace.export-generated",
