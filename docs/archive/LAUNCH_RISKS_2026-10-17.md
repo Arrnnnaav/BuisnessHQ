@@ -1,6 +1,6 @@
 # BusinessOS launch risks
 
-**Desktop-first scope update (2026-10-18):** The initial release is a local Windows app. Read the [desktop release plan](DESKTOP_RELEASE_PLAN.md) before treating a hosted-only blocker below as a desktop blocker. The public host/PostgreSQL/billing rows apply when selling hosted or inbound customer features; code signing, data backup/restore, install/update acceptance, support and truthful feature claims remain desktop gates. The refreshed installer still has `NotSigned` status, while its packaged server smoke test passes.
+**Desktop-first scope update (2026-10-18):** The initial release is a local Windows app. Read the [desktop release plan](../DESKTOP_RELEASE_PLAN.md) before treating a hosted-only blocker below as a desktop blocker. The public host/PostgreSQL/billing rows apply when selling hosted or inbound customer features; code signing, data backup/restore, install/update acceptance, support and truthful feature claims remain desktop gates. The refreshed installer still has `NotSigned` status, while its packaged server smoke test passes.
 
 Audited 2026-10-17 against the current repository, `release:production`, both npm dependency audits, the Windows installer, and the documented local checks. This is a general small-business launch assessment. A passing local test is evidence for its stated behavior only.
 
@@ -23,4 +23,4 @@ Audited 2026-10-17 against the current repository, `release:production`, both np
 
 ## Current acceptance boundary
 
-The desktop Host/Origin guard, auth integration test and [GitHub verification workflow](../.github/workflows/verify.yml) are the repository changes from this audit. The unsigned installer, local data model, missing named external services and unsupported production plugin stage still prevent a general launch. See [release readiness](RELEASE_READINESS.md), [runtime backup](RUNTIME_BACKUP.md), [staging setup](STAGING_SETUP.md) and [desktop setup](../apps/desktop/README.md).
+The desktop Host/Origin guard, auth integration test and [GitHub verification workflow](../../.github/workflows/verify.yml) are the repository changes from this audit. The unsigned installer, local data model, missing named external services and unsupported production plugin stage still prevent a general launch. See [release readiness](../RELEASE_READINESS.md), [runtime backup](../RUNTIME_BACKUP.md), [staging setup](../STAGING_SETUP.md) and [desktop setup](../../apps/desktop/README.md).

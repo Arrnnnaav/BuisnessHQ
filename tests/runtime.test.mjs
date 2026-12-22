@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { AuditLog, EventBus, PluginManager, PolicyEngine } from "../core/runtime/index.mjs";
 
-test("discovers scaffold manifests and resolves dependencies", async () => {
+test("discovers app manifests and resolves dependencies", async () => {
   const manager = new PluginManager({ root: resolve("plugins") });
   const plugins = await manager.discover();
   assert.ok(plugins.length >= 10);
-  const order = manager.resolveOrder(["seo"]);
-  assert.ok(order.indexOf("website") < order.indexOf("seo"));
+  const order = manager.resolveOrder(["quotations"]);
+  assert.ok(order.indexOf("catalog") >= 0 && order.indexOf("catalog") < order.indexOf("quotations"));
 });
 
 test("events, policy, and audit form the execution boundary", async () => {

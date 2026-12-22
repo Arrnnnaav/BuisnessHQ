@@ -41,7 +41,7 @@ The broader requested goal also includes the approved [small-business capability
 - Automatic approval review previously rejected recursive removal of `.tmp/desktop-build-20261126` as blocked by policy; it did not state a more specific reason. The directory remains. Do not retry or work around that rejection; resolve its disposition through an authorized process.
 - The system drive remains critically low (about 70–80 MB free during the financial-core verification). Test temporary files were redirected to `D:` for the intentional 65+ MiB restore case. Recheck before building or installing, use an isolated test environment, and never reset, inspect unnecessarily, overwrite or delete the owner's `data` workspace.
 
-Evidence and detailed history: [desktop launch handoff](DESKTOP_LAUNCH_HANDOFF.md), [desktop release plan](DESKTOP_RELEASE_PLAN.md), [commercial launch draft](COMMERCIAL_LAUNCH_DRAFT.md), and [project ship backlog](SHIP_PLAN.md).
+Evidence and detailed history: [desktop launch handoff](archive/DESKTOP_LAUNCH_HANDOFF.md), [desktop release plan](DESKTOP_RELEASE_PLAN.md), [commercial launch draft](COMMERCIAL_LAUNCH_DRAFT.md), and [project ship backlog](SHIP_PLAN.md).
 
 ## 3. Decisions and resources the owner must supply
 

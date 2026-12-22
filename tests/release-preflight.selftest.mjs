@@ -13,8 +13,8 @@ assert.ok(unsupportedStorage.errors.some((error) => error.startsWith("runtime-st
 
 const staging = await runPreflight({ root: resolve("."), target: "staging", env: {} });
 assert.equal(staging.verdict, "PASS", staging.errors.join("\n"));
-assert.equal(staging.summary.plugins, 19);
-assert.equal(staging.summary.packages, 8);
+assert.equal(staging.summary.plugins, 10);
+assert.equal(staging.summary.packages, 5);
 assert.ok(staging.plugins.find((item) => item.id === "catalog")?.readiness.installable);
 assert.ok(staging.plugins.find((item) => item.id === "meta-ads-team")?.readiness.installable);
 for (const id of ["crm", "projects", "quotations"]) assert.equal(staging.plugins.find((item) => item.id === id)?.readiness.installable, true);

@@ -56,7 +56,7 @@ This newly added checker reuses BusinessOS's real manifest parser and five paylo
 
 2026-10-16 recheck: the same local `site:check` now **passes** after the site source adopted `https://abizcreator.com` and valid route metadata. This supersedes the earlier placeholder URL result. The site still has no Git remote or deployed staging URL, and its G3/G3.5 release gates remain pending. The UIBuilder marketing starter and local ABizCreator site now both have an optional server-side BusinessOS CRM intake handoff. Neither has a live provider acceptance receipt. See [staging setup](STAGING_SETUP.md).
 
-2026-10-17 recheck: the same `site:check` command now **PASSES** for the local `abizcreator` repo at `https://abizcreator.com`; the earlier placeholder/title blockers above are historical. UIBuilder's current `docs/STATE.md` still records seven failing mobile LCP medians in a 120-audit run, pending final checks, and no G3/G3.5 acceptance. This contract pass does not make the site a deployed BusinessOS staging target. The [launch-resource review](UIBUILDER_YOUPI_REVIEW_2026-10-17.md) maps the agents and missing receipts.
+2026-10-17 recheck: the same `site:check` command now **PASSES** for the local `abizcreator` repo at `https://abizcreator.com`; the earlier placeholder/title blockers above are historical. UIBuilder's current `docs/STATE.md` still records seven failing mobile LCP medians in a 120-audit run, pending final checks, and no G3/G3.5 acceptance. This contract pass does not make the site a deployed BusinessOS staging target. The [launch-resource review](archive/UIBUILDER_YOUPI_REVIEW_2026-10-17.md) maps the agents and missing receipts.
 
 ## First real connection
 

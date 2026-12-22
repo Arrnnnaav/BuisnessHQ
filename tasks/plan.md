@@ -46,7 +46,7 @@ Cash flow, comparisons, budgets and statutory reports remain later reviewed slic
 
 ## Feature-by-feature queue (2026-10-18)
 
-The ordered inventory and research log live in `docs/FEATURE_RESEARCH_BUILD_2026-10-18.md`. For each feature: verify the current code, inspect current company/product and repository evidence with REA, implement one vertical slice, run focused and E2E checks, record remaining gaps. Do not claim competitor parity from a marketing page or local tests as live-provider acceptance.
+The ordered inventory and research log live in `docs/archive/FEATURE_RESEARCH_BUILD_2026-10-18.md`. For each feature: verify the current code, inspect current company/product and repository evidence with REA, implement one vertical slice, run focused and E2E checks, record remaining gaps. Do not claim competitor parity from a marketing page or local tests as live-provider acceptance.
 
 First slice delivered: owner-managed CRM appointments linked to a contact and optionally a lead. Acceptance covers create, revise, cancel/complete, overlap prevention, workspace isolation, restart, CRM display and export.
 

@@ -2,7 +2,7 @@
 
 Date: 2026-10-11. Target: sell BusinessOS to many small businesses. This is the remaining delivery backlog, not a claim that these features were built.
 
-Market-informed priorities and integration candidates: [competitive research](COMPETITIVE_RESEARCH_2026-10-11.md). Its 58-gap inventory informs this backlog; it does not expand the first release to all competitor features. First complete reliable website maintenance, then lead intake/booking and fact consistency across supported destinations.
+Market-informed priorities and integration candidates: [competitive research](archive/COMPETITIVE_RESEARCH_2026-10-11.md). Its 58-gap inventory informs this backlog; it does not expand the first release to all competitor features. First complete reliable website maintenance, then lead intake/booking and fact consistency across supported destinations.
 
 ## Release scope
 
@@ -29,7 +29,7 @@ First version: workspace onboarding, verified company facts, website connection,
 
 ## P0 — data and identity before hosted customers
 
-2026-10-12 increment: atomic foundation JSON snapshots, persistent hashed sessions, durable logout/password revocation, bounded local auth attempts, Settings password change, sandbox/audit owner filtering and vault-key recovery guards are implemented and locally tested. See [build progress](BUILD_PROGRESS_2026-10-12.md). These complete portions of the rows below; none of the hosted P0 acceptance rows is fully closed.
+2026-10-12 increment: atomic foundation JSON snapshots, persistent hashed sessions, durable logout/password revocation, bounded local auth attempts, Settings password change, sandbox/audit owner filtering and vault-key recovery guards are implemented and locally tested. See [build progress](archive/BUILD_PROGRESS_2026-10-12.md). These complete portions of the rows below; none of the hosted P0 acceptance rows is fully closed.
 
 | Work item | Existing code to extend | Done when |
 |---|---|---|

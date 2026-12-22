@@ -32,6 +32,17 @@ with tempfile.TemporaryDirectory(prefix="bos-ask-web-ui-") as root:
             page.get_by_role("button", name="Create workspace").click()
             page.get_by_role("region", name="Start with your business").wait_for()
 
+            # A money question is answered from saved records, even with no AI model.
+            token = page.evaluate("localStorage.getItem('businessos.session')")
+            page.request.put(f"{origin}/api/profile", headers={"authorization": f"Bearer {token}"}, data={"currency": "INR"})
+            made = page.request.post(f"{origin}/api/accounting/ledger", headers={"authorization": f"Bearer {token}"}, data={"accounts": [{"code": "1000", "name": "Bank", "type": "asset"}, {"code": "3000", "name": "Capital", "type": "equity"}]})
+            assert made.ok, made.text()
+            page.goto(f"{origin}/ask")
+            page.get_by_label("Ask BusinessOS", exact=True).fill("Who owes me money?")
+            page.get_by_role("button", name="Ask BusinessOS").click()
+            page.get_by_text("No customer has an unpaid invoice or bill.").wait_for()
+            page.get_by_role("link", name="Open invoices").wait_for()
+
             sent = []
             result = {"title": "Paper bags <b>GST</b>", "url": "https://example.test/gst", "snippet": "Paper bags attract 5% GST."}
             def search(route):

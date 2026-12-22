@@ -66,10 +66,9 @@ async function run() {
   const apps = await request("/api/apps", { token });
   const catalogApp = apps.find((item) => item.id === "catalog");
   const crmApp = apps.find((item) => item.id === "crm");
-  const plannedEmail = apps.find((item) => item.id === "email");
-  if (!catalogApp?.installable || !crmApp?.installable || plannedEmail?.installable !== false) throw new Error("Marketplace readiness labels are incorrect");
+  if (!catalogApp?.installable || !crmApp?.installable) throw new Error("Marketplace readiness labels are incorrect");
   const rejectedInstall = await expectRejected("/api/apps/email/install", { token });
-  if (!/cannot be installed/i.test(rejectedInstall.error ?? "")) throw new Error("Planned app installation was not rejected by the server release gate");
+  if (!/not in the marketplace/i.test(rejectedInstall.error ?? "")) throw new Error(`Unknown app installation was not clearly rejected: ${rejectedInstall.error}`);
   if (state.profile.businessName !== "ABizCreator Demo") await request("/api/demo/seed", { token, method: "POST", body: {} });
   await request("/api/apps/crm/install", { token, method: "POST" });
   await request("/api/apps/projects/install", { token, method: "POST" });

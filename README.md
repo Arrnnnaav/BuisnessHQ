@@ -2,11 +2,11 @@
 
 A local-first AI operating layer that learns how a company works, connects to its tools, executes routine business workflows through agents, and keeps the business owner in control of important decisions.
 
-**Current release:** local staging and controlled pilots. The executable application is a Node.js API with a React/Vite PWA and JSON persistence. PostgreSQL and native installer work are incomplete; the development phases and original stack comparison below describe the broader vision. For current delivered features, unresolved launch blockers and the UIBuilder connection, see [product review](docs/PRODUCT_REVIEW_2026-10-11.md), [delivery plan](docs/SHIP_PLAN.md), and [website integration](docs/UIBUILDER_INTEGRATION.md).
+**Current release:** local staging and controlled pilots. The executable application is a Node.js API with a React/Vite PWA and JSON persistence. PostgreSQL and native installer work are incomplete; the development phases and original stack comparison below describe the broader vision. For current delivered features, unresolved launch blockers and the UIBuilder connection, see [product review](docs/archive/PRODUCT_REVIEW_2026-10-11.md), [delivery plan](docs/SHIP_PLAN.md), and [website integration](docs/UIBUILDER_INTEGRATION.md).
 
-Market comparison: [21 products, 17 GitHub projects, 58 feature gaps and recommended positioning](docs/COMPETITIVE_RESEARCH_2026-10-11.md).
+Market comparison: [21 products, 17 GitHub projects, 58 feature gaps and recommended positioning](docs/archive/COMPETITIVE_RESEARCH_2026-10-11.md).
 
-Current build: [2026-10-12 foundation changes, 41 passing selftest suites and remaining E2E release work](docs/BUILD_PROGRESS_2026-10-12.md).
+Current build: [2026-10-12 foundation changes, 41 passing selftest suites and remaining E2E release work](docs/archive/BUILD_PROGRESS_2026-10-12.md).
 
 ## Vision
 

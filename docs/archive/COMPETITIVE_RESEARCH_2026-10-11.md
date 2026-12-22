@@ -193,7 +193,7 @@ The delivery phases are dependency order, not calendar estimates. Actual estimat
 | 11 | Local presence/review workflows and grounded content | Adds adjacent recurring value when site workflow retains customers | Implement selected Google Business/Reviews/Content scaffolds | Provider tests, verified facts, owner-approved outputs and measurement |
 | 12 | Agency portfolio and industry recipes | Reduces onboarding/support cost across customers | Operator/roles; UIBuilder recipes and service-business configuration | Client isolation, delegated approvals and measured delivery cost per site |
 
-Detailed foundational backlog remains in [SHIP_PLAN.md](SHIP_PLAN.md). Promote F37 lead intake ahead of broad SEO datasets if interviews show missed enquiries are the main buying reason. A general architecture can support many industries while the first sales message targets a specific, repeatable need.
+Detailed foundational backlog remains in [SHIP_PLAN.md](../SHIP_PLAN.md). Promote F37 lead intake ahead of broad SEO datasets if interviews show missed enquiries are the main buying reason. A general architecture can support many industries while the first sales message targets a specific, repeatable need.
 
 ### Connecting UIBuilder without creating a second control plane
 
@@ -212,7 +212,7 @@ flowchart TD
   Results --> Issue
 ```
 
-This diagram describes the intended connected workflow. The current integration is a manual handoff plus an existing Git website connector; automatic dispatch and artifact-return APIs are not built. See [UIBUILDER_INTEGRATION.md](UIBUILDER_INTEGRATION.md) for the present boundary and a reusable improvement brief.
+This diagram describes the intended connected workflow. The current integration is a manual handoff plus an existing Git website connector; automatic dispatch and artifact-return APIs are not built. See [UIBUILDER_INTEGRATION.md](../UIBUILDER_INTEGRATION.md) for the present boundary and a reusable improvement brief.
 
 First automate request/artifact tracking; retain operator-led UIBuilder execution until bounded jobs, isolation and approvals are proven. Website owner credentials stay in BusinessOS's scoped connection system. UIBuilder receives only approved business context and temporary site-scoped access. A stale base SHA or changed fact invalidates the associated proposal approval.
 

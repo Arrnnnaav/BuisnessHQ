@@ -27,5 +27,5 @@ assert.equal(reloaded.list()[0].id, "local-seo");
 const tampered = JSON.parse(await readFile(stateFile, "utf8")); tampered[0].capabilities.push("system.shell"); await writeFile(stateFile, JSON.stringify(tampered));
 await assert.rejects(() => new FirstPartyPackageRegistry({ stateFile }).load(), /integrity check failed/);
 console.log("first-party package registry self-test passed");
-assert.equal(FIRST_PARTY_PACKAGES.length, 8);
+assert.equal(FIRST_PARTY_PACKAGES.length, 5);
 assert.ok(FIRST_PARTY_PACKAGES.every((manifest) => validatePackageManifest(manifest).valid));
