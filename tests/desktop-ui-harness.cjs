@@ -76,9 +76,11 @@ if (process.env.BUSINESSOS_TEST_CANCEL_UNSAVED_CLOSE === "1") {
   app.on("browser-window-created", (_event, window) => {
     const request = join(profile, "test-request-close");
     const quit = join(profile, "test-request-quit");
+    // Windows refuses to delete a file the test is still writing; the next tick takes it.
+    const take = (file) => { if (!existsSync(file)) return false; try { unlinkSync(file); return true; } catch (error) { if (["EBUSY", "EPERM"].includes(error.code)) return false; throw error; } };
     const timer = setInterval(() => {
-      if (existsSync(request)) { unlinkSync(request); window.close(); }
-      if (existsSync(quit)) { unlinkSync(quit); app.quit(); }
+      if (take(request)) window.close();
+      if (take(quit)) app.quit();
     }, 100);
     window.once("closed", () => clearInterval(timer));
   });
