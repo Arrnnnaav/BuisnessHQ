@@ -6,6 +6,9 @@ import { existsSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonBody, readLimitedBody } from "./request-body.mjs";
+import { BillFiles } from "../core/accounting/bill-files.mjs";
+import { buildGstSummary, gstSummaryCsv } from "../core/accounting/gst-summary.mjs";
+import { RecurringStore } from "../core/accounting/recurring-store.mjs";
 import { AppStore } from "../core/app-store.mjs";
 import { CustomerWorkStore } from "../core/data/customer-work-store.mjs";
 import { previewWorkbookImport } from "../core/data/catalog-workbook.mjs";
@@ -180,9 +183,21 @@ const receivables = new ReceivablesStore({ stateFile: resolve(dataRoot, "receiva
 for (const owner of await receivables.load()) await receivables.reconcilePending(owner.ownerId);
 const payables = new PayablesStore({ stateFile: resolve(dataRoot, "payables.json"), ledger });
 for (const owner of await payables.load()) await payables.reconcilePending(owner.ownerId);
+const billFiles = new BillFiles({ root: resolve(dataRoot, "bill-files") });
 const bankReconciliation = new BankReconciliationStore({ stateFile: resolve(dataRoot, "bank-reconciliation.json"), ledger }); await bankReconciliation.load();
 const indiaBilling = new IndiaBillingStore({ stateFile: resolve(dataRoot, "india-billing.json"), ledger });
 for (const owner of await indiaBilling.load()) await indiaBilling.reconcilePending(owner.ownerId);
+const recurring = new RecurringStore({ stateFile: resolve(dataRoot, "recurring.json") }); await recurring.load();
+const calendarToday = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
+const recurringDue = (ownerId) => recurring.due(ownerId, { today: calendarToday(), recorded: new Set([...indiaBilling.exportData(ownerId).sales, ...payables.exportData(ownerId).bills].map((item) => item.idempotencyKey)) });
+// Keeps one open task per waiting month and closes it once that month is recorded, skipped or stopped.
+const syncRecurringTasks = async (ownerId) => {
+  const due = new Map(recurringDue(ownerId).map((item) => [item.key, item])); const existing = tasks.list(ownerId).filter((task) => task.source === "recurring");
+  for (const task of existing) if (task.status === "open" && !due.has(task.dedupeKey)) await tasks.setStatus(ownerId, task.id, "done");
+  for (const [key, item] of due) if (!existing.some((task) => task.dedupeKey === key)) await tasks.ensure(ownerId, { dedupeKey: key, title: `Check the repeating ${item.kind === "sale" ? "bill for" : "bill from"} ${item.name}`, detail: `${item.kind === "sale" ? "Create bill" : "Bills & expenses"} has it ready for ${item.issueDate}. Nothing is recorded until you approve it.`, dueDate: item.issueDate, dueAt: `${item.issueDate}T09:00:00.000Z`, source: "recurring" });
+};
+// A task problem must never make a saved bill look failed; the timer tries again.
+const refreshRecurringTasks = (ownerId) => syncRecurringTasks(ownerId).catch((error) => { audit.record({ action: "recurring.tasks-failed", ownerId, reason: error.message }); });
 const whatsAppAutomation = new WhatsAppAutomationStore({ stateFile: resolve(dataRoot, "whatsapp-automation.json") });
 await whatsAppAutomation.load();
 const socialPublishing = new SocialPublishingStore({ stateFile: resolve(dataRoot, "social-publishing.json") });
@@ -584,7 +599,7 @@ async function handleRequest(req, res) {
     if (indiaTemplateRoute && req.method === "PUT") { const result = await indiaBilling.updateTemplate(user.id, decodeURIComponent(indiaTemplateRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.template-updated", ownerId: user.id, templateId: result.id }, result)); }
     if (indiaTemplateRoute && req.method === "DELETE") { const result = await indiaBilling.deleteTemplate(user.id, decodeURIComponent(indiaTemplateRoute[1])); return json(res, auditSavedAction(audit, { action: "india-billing.template-deleted", ownerId: user.id, templateId: result.id }, result)); }
     if (url.pathname === "/api/india-billing/sales" && req.method === "GET") return json(res, indiaBilling.listSales(user.id));
-    if (url.pathname === "/api/india-billing/sales" && req.method === "POST") { const result = await indiaBilling.issue(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.sale-issued", ownerId: user.id, saleId: result.id, journalId: result.ledgerJournalId }, result), 201); }
+    if (url.pathname === "/api/india-billing/sales" && req.method === "POST") { const result = await indiaBilling.issue(user.id, await body(req)); if (result.idempotencyKey.startsWith("recurring:")) await refreshRecurringTasks(user.id); return json(res, auditSavedAction(audit, { action: "india-billing.sale-issued", ownerId: user.id, saleId: result.id, journalId: result.ledgerJournalId }, result), 201); }
     const indiaReceiptRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)\/receipts$/);
     if (indiaReceiptRoute && req.method === "POST") { const result = await indiaBilling.recordReceipt(user.id, decodeURIComponent(indiaReceiptRoute[1]), await body(req)); return json(res, auditSavedAction(audit, { action: "india-billing.payment-recorded", ownerId: user.id, saleId: result.id }, result), 201); }
     const indiaSaleRoute = url.pathname.match(/^\/api\/india-billing\/sales\/([^/]+)(?:\/(print))?$/);
@@ -686,7 +701,7 @@ async function handleRequest(req, res) {
         const integer = (name, fallback) => { const value = url.searchParams.get(name); if (value === null) return fallback; if (!/^\d+$/.test(value)) throw new Error(`${name} must be a nonnegative whole number`); return Number(value); };
         return json(res, payables.listBills(user.id, { cursor: integer("cursor", 0), limit: integer("limit", 100) }));
       }
-      if (req.method === "POST") { const result = await payables.recordBill(user.id, await body(req)); return json(res, auditSavedAction(audit, { action: "payables.bill-recorded", ownerId: user.id, billId: result.id, journalId: result.ledgerJournalId }, result), 201); }
+      if (req.method === "POST") { const result = await payables.recordBill(user.id, await body(req)); if (result.idempotencyKey.startsWith("recurring:")) await refreshRecurringTasks(user.id); return json(res, auditSavedAction(audit, { action: "payables.bill-recorded", ownerId: user.id, billId: result.id, journalId: result.ledgerJournalId }, result), 201); }
       return json(res, { error: "Unsupported bill collection action" }, 405);
     }
     if (url.pathname === "/api/payables/aging" && req.method === "GET") return json(res, payables.aging(user.id, { asOf: url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10) }));
@@ -701,15 +716,47 @@ async function handleRequest(req, res) {
       const paymentId = decodeURIComponent(payablePaymentReversalRoute[1]); const result = await payables.reversePayment(user.id, paymentId, await body(req));
       return json(res, auditSavedAction(audit, { action: "payables.payment-reversed", ownerId: user.id, paymentId, journalId: result.reversal.ledgerJournalId }, result), 201);
     }
-    const payableBillRoute = url.pathname.match(/^\/api\/payables\/bills\/([^/]+)(?:\/(payments|reverse))?$/);
+    const payableBillRoute = url.pathname.match(/^\/api\/payables\/bills\/([^/]+)(?:\/(payments|reverse|file))?$/);
     if (payableBillRoute) {
       const billId = decodeURIComponent(payableBillRoute[1]); const action = payableBillRoute[2];
-      if (req.method === "GET" && !action) { const result = payables.billDetail(user.id, billId); return result ? json(res, result) : json(res, { error: "Bill not found" }, 404); }
+      if (req.method === "GET" && !action) { const result = payables.billDetail(user.id, billId); const file = result && await billFiles.info(billId); return result ? json(res, { ...result, file: file ? { mimeType: file.mimeType, bytes: file.bytes } : null }) : json(res, { error: "Bill not found" }, 404); }
       if (req.method === "POST" && action === "payments") { const result = await payables.recordPayment(user.id, billId, await body(req)); return json(res, auditSavedAction(audit, { action: "payables.payment-recorded", ownerId: user.id, billId, paymentId: result.id, journalId: result.ledgerJournalId }, result), 201); }
       if (req.method === "POST" && action === "reverse") { const result = await payables.reverseBill(user.id, billId, await body(req)); return json(res, auditSavedAction(audit, { action: "payables.bill-reversed", ownerId: user.id, billId, journalId: result.reversal.ledgerJournalId }, result), 201); }
+      if (action === "file") {
+        const bill = payables.getBill(user.id, billId); if (!bill) return json(res, { error: "Bill not found" }, 404);
+        if (req.method === "GET") { const file = await billFiles.read(billId); res.writeHead(200, { "content-type": file.mimeType, "content-length": file.bytes, "content-disposition": `attachment; filename="${bill.number}.${file.extension}"`, "cache-control": "no-store", "x-content-type-options": "nosniff" }); res.end(file.data); return; }
+        if (req.method === "POST") { const file = await billFiles.save(billId, await parseJsonBody(req, 11_000_000)); return json(res, auditSavedAction(audit, { action: "payables.bill-file-saved", ownerId: user.id, billId, bytes: file.bytes }, { mimeType: file.mimeType, bytes: file.bytes }), 201); }
+        if (req.method === "DELETE") { const result = await billFiles.remove(billId); return json(res, auditSavedAction(audit, { action: "payables.bill-file-removed", ownerId: user.id, billId }, result)); }
+      }
       return json(res, { error: "Unsupported bill action" }, 405);
     }
 
+    // Repeating bills only prepare a draft. The owner records it through the normal bill routes.
+    if (url.pathname === "/api/recurring") {
+      if (req.method === "GET") return json(res, { items: recurring.list(user.id), due: recurringDue(user.id) });
+      if (req.method === "POST") {
+        const { kind, sourceId } = await body(req); if (!["sale", "bill"].includes(kind)) return json(res, { error: "Choose a bill to repeat" }, 400);
+        const source = kind === "sale" ? indiaBilling.getSale(user.id, sourceId) : payables.getBill(user.id, sourceId); if (!source) return json(res, { error: "Bill not found" }, 404);
+        const result = await recurring.repeat(user.id, { kind, source, today: calendarToday() }); await refreshRecurringTasks(user.id);
+        return json(res, auditSavedAction(audit, { action: "recurring.started", ownerId: user.id, recurringId: result.id, kind, sourceId }, result), 201);
+      }
+      return json(res, { error: "Unsupported repeating bill action" }, 405);
+    }
+    const recurringRoute = url.pathname.match(/^\/api\/recurring\/([^/]+)(?:\/(skip))?$/);
+    if (recurringRoute) {
+      const recurringId = decodeURIComponent(recurringRoute[1]);
+      if (req.method === "POST" && recurringRoute[2]) { const { month } = await body(req); const result = await recurring.skip(user.id, recurringId, month); await refreshRecurringTasks(user.id); return json(res, auditSavedAction(audit, { action: "recurring.month-skipped", ownerId: user.id, recurringId, month }, result)); }
+      if (req.method === "DELETE" && !recurringRoute[2]) { const result = await recurring.stop(user.id, recurringId); await refreshRecurringTasks(user.id); return json(res, auditSavedAction(audit, { action: "recurring.stopped", ownerId: user.id, recurringId }, { stopped: true, id: result.id })); }
+      return json(res, { error: "Unsupported repeating bill action" }, 405);
+    }
+    if ((url.pathname === "/api/accounting/reports/gst" || url.pathname === "/api/accounting/reports/gst/export") && req.method === "GET") {
+      if (ledger.exportData(user.id)?.functionalCurrency !== "INR") return json(res, { error: "The GST summary needs a ledger in INR" }, 409);
+      const { invoices, credits } = receivables.exportData(user.id);
+      const summary = buildGstSummary({ sales: indiaBilling.exportData(user.id).sales, invoices, credits, bills: payables.exportData(user.id).bills }, { from: url.searchParams.get("from"), to: url.searchParams.get("to") });
+      if (!url.pathname.endsWith("/export")) return json(res, summary);
+      audit.record({ action: "accounting.report-exported", ownerId: user.id, type: "gst-summary", from: summary.from, to: summary.to });
+      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="businessos-gst-summary-${summary.from}-to-${summary.to}.csv"`, "cache-control": "no-store", "x-content-type-options": "nosniff" }); res.end(gstSummaryCsv(summary)); return;
+    }
     if ((url.pathname === "/api/accounting/reports" || url.pathname === "/api/accounting/reports/export") && req.method === "GET") {
       const cashAccountIds = (url.searchParams.get("cash") ?? "").split(",").map((id) => id.trim()).filter(Boolean); const report = buildFinancialReports(ledger.exportData(user.id), { from: url.searchParams.get("from"), to: url.searchParams.get("to"), cashAccountIds });
       if (url.pathname.endsWith("/export")) {
@@ -768,8 +815,8 @@ async function handleRequest(req, res) {
       const tenant = await tenants.get(user); const brain = await brains.get(user.id);
       audit.record({ action: "workspace.export-generated", ownerId: user.id });
       return json(res, { formatVersion: 1, exportedAt: new Date().toISOString(), owner: { id: user.id, name: user.name, email: user.email },
-        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), payables: payables.exportData(user.id), bankReconciliation: bankReconciliation.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), whatsAppAutomation: whatsAppAutomation.exportData(user.id), socialPublishing: socialPublishing.exportData(user.id), socialMedia: socialMedia.list(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
-        excluded: ["API keys and OAuth tokens", "passwords and active sessions", "website repository files and uploaded artifacts", "derived semantic embeddings", "operator data and detailed audit fields"] });
+        data: { profile: tenant.profile, catalog: tenant.catalog, workbook: tenant.workbook, packages: tenant.packages ?? [], pricingRuns: tenant.pricingRuns ?? [], seoAudits: tenant.seoAudits ?? [], searchConsoleImports: tenant.searchConsoleImports ?? [], seoOpportunities: tenant.seoOpportunities ?? [], seoExperiments: tenant.seoExperiments ?? [], brain: brain.snapshot(), tasks: tasks.list(user.id), accounting: ledger.exportData(user.id), receivables: receivables.exportData(user.id), payables: payables.exportData(user.id), bankReconciliation: bankReconciliation.exportData(user.id), indiaBilling: indiaBilling.exportData(user.id), recurring: recurring.list(user.id), whatsAppAutomation: whatsAppAutomation.exportData(user.id), socialPublishing: socialPublishing.exportData(user.id), socialMedia: socialMedia.list(user.id), customerWork: Object.fromEntries(["contacts", "leads", "appointments", "booking_slots", "projects", "quotes", "messages", "whatsapp_messages"].map((kind) => [kind, customerWork.list(user.id, kind)])), visibility: { questions: visibility.listPrompts(user.id), observations: visibility.list(user.id) }, googleBusiness: gbp.status(user.id), guidePlaybooks: playbooks.list(user.id), siteConnections: siteConnectionSummaries(vault, user.id), workflows: workflows.list({ tenantId: user.id }), agentPlans: agentPlans.list(user.id), installedApps: lifecycle.list(user.id), auditEvents: audit.list({ ownerId: user.id }).map(({ id, timestamp, action }) => ({ id, timestamp, action })) },
+        excluded: ["API keys and OAuth tokens", "passwords and active sessions", "website repository files and uploaded artifacts", "saved photos and PDFs of supplier bills", "derived semantic embeddings", "operator data and detailed audit fields"] });
     }
     if (url.pathname === "/api/tasks" && req.method === "POST") { const input = await body(req); const task = await tasks.create(user.id, input); return json(res, auditSavedAction(audit, { action: "task.created", ownerId: user.id, taskId: task.id }, task), 201); }
     if (url.pathname.startsWith("/api/tasks/") && req.method === "POST") { const input = await body(req); const task = await tasks.setStatus(user.id, url.pathname.split("/").pop(), input.status); return json(res, auditSavedAction(audit, { action: "task.status-changed", ownerId: user.id, taskId: task.id, status: task.status }, task)); }
@@ -1493,6 +1540,13 @@ const backgroundTimer = setInterval(() => {
   }
 }, 15 * 60_000);
 backgroundTimer.unref();
+const runRecurringTasks = () => {
+  if (shuttingDown) return;
+  for (const user of auth.users.values()) { const work = refreshRecurringTasks(user.id); backgroundJobs.add(work); work.finally(() => backgroundJobs.delete(work)); }
+};
+runRecurringTasks();
+const recurringTimer = setInterval(runRecurringTasks, 15 * 60_000);
+recurringTimer.unref();
 // Local desktop automation checks exact due times every minute. The durable claim
 // happens before the provider call, so overlapping ticks cannot submit the same row.
 const whatsAppTimer = setInterval(() => {
@@ -1516,6 +1570,7 @@ process.on("message", (message) => {
   shuttingDown = true;
   clearInterval(backgroundTimer);
   clearInterval(whatsAppTimer);
+  clearInterval(recurringTimer);
   clearInterval(socialPublishingTimer);
   server.close(async () => {
     // Socket closure alone does not mean a handler or background job finished writing.

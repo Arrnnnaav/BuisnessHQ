@@ -7,7 +7,7 @@ import { acquireDataRootLock } from "./data-root-lock.mjs";
 
 const scrypt = promisify(derive);
 const MAGIC = Buffer.from("BOSBACK1");
-const LIMIT = 64 * 1024 * 1024;
+const LIMIT = 192 * 1024 * 1024;
 const MANIFEST_LIMIT = LIMIT * 2;
 const ARCHIVE_LIMIT = MANIFEST_LIMIT + 1024 * 1024;
 const inside = (root, path) => { const rel = relative(root, path); return rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel); };
@@ -51,7 +51,7 @@ export async function backupRuntime({ dataRoot, output, password }) {
       if (stat.isDirectory()) { await collect(path); continue; }
       if (!stat.isFile()) throw new Error("Backup accepts regular files only");
       size += stat.size;
-      if (size > LIMIT || files.length >= 10000) throw new Error("Backup exceeds 64 MiB or 10000 files");
+      if (size > LIMIT || files.length >= 10000) throw new Error("Backup exceeds 192 MiB or 10000 files");
       const bytes = await readFile(path); const after = await lstat(path);
       if (bytes.length !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) throw new Error("Data changed during backup; stop all writers and retry");
       files.push({ path: relative(root, path).replaceAll("\\", "/"), data: bytes.toString("base64") });
@@ -98,7 +98,7 @@ export async function restoreRuntime({ input, dataRoot, password }) {
     if (!inside(target, path) || names.has(file.path.toLowerCase())) throw new Error("Duplicate or escaping backup path");
     names.add(file.path.toLowerCase());
     if (typeof file.data !== "string" || file.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) || Buffer.from(file.data, "base64").toString("base64") !== file.data) throw new Error("Invalid backup file encoding");
-    total += Buffer.byteLength(file.data, "base64"); if (total > LIMIT) throw new Error("Backup content exceeds 64 MiB");
+    total += Buffer.byteLength(file.data, "base64"); if (total > LIMIT) throw new Error("Backup content exceeds 192 MiB");
   }
   const taskFile = archive.files.find((file) => file.path.toLowerCase() === "tasks.json");
   const taskState = taskFile ? JSON.parse(Buffer.from(taskFile.data, "base64").toString("utf8")) : null;

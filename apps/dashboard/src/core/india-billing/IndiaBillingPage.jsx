@@ -9,6 +9,7 @@ import {
   formatAccountingMoney as money,
   parseAccountingAmount,
 } from "../accounting/accounting-money.js";
+import { RecurringPanel } from "../accounting/RecurringPanel.jsx";
 
 const today = () => localDate();
 const blankLine = () => ({
@@ -19,6 +20,15 @@ const blankLine = () => ({
   discount: "0",
   gstRate: "18",
 });
+const formLines = (lines) =>
+  lines.map((line) => ({
+    description: line.description,
+    hsnSac: line.hsnSac,
+    quantity: line.quantity,
+    unitPrice: String(line.unitMinor / 100),
+    discount: String(line.discountMinor / 100),
+    gstRate: String(line.gstRateBasisPoints / 100),
+  }));
 const customerLabels = { name: "Customer name", address: "Customer address", gstin: "Customer GSTIN (if registered)", stateCode: "Customer state code (2 digits)" };
 const accountFields = [
   ["settlementAccountId", "Cash / settlement", "asset"],
@@ -62,6 +72,7 @@ export function IndiaBillingPage() {
   const [paying, setPaying] = useState(null);
   const [payment, setPayment] = useState({ accountingDate: today(), amount: "", method: "cash", externalReference: "" });
   const [templateId, setTemplateId] = useState(null);
+  const [repeating, setRepeating] = useState(null); // the monthly repeat being checked in the form
   const load = useCallback(async () => {
     setError("");
     try {
@@ -152,17 +163,39 @@ export function IndiaBillingPage() {
           ...bill,
           dueDate: bill.settlement === "credit" ? bill.dueDate : undefined,
           lines,
-          idempotencyKey: `bill:${crypto.randomUUID()}`,
+          idempotencyKey: repeating?.key ?? `bill:${crypto.randomUUID()}`,
         }),
       "Bill issued and recorded as a sale.",
     );
-    if (result)
-      setBill((current) => ({
-        ...current,
-        customer: { name: "", address: "", gstin: "", stateCode: "" },
-        notes: "",
-        lines: [blankLine()],
-      }));
+    if (result) clearBill();
+  };
+  const clearBill = () => {
+    if (repeating) setBill((current) => ({ ...current, issueDate: today(), dueDate: localDate(30) }));
+    setRepeating(null);
+    setBill((current) => ({
+      ...current,
+      customer: { name: "", address: "", gstin: "", stateCode: "" },
+      notes: "",
+      lines: [blankLine()],
+    }));
+  };
+  const reviewRepeat = (item) => {
+    setRepeating(item);
+    setError("");
+    setNotice("");
+    setBill((current) => ({
+      ...current,
+      mode: item.draft.mode,
+      reverseCharge: item.draft.reverseCharge,
+      placeOfSupplyStateCode: item.draft.placeOfSupplyStateCode ?? current.placeOfSupplyStateCode,
+      settlement: item.draft.settlement,
+      issueDate: item.issueDate,
+      dueDate: item.dueDate,
+      customer: item.draft.customer,
+      notes: item.draft.notes,
+      lines: formLines(item.draft.lines),
+    }));
+    requestAnimationFrame(() => document.getElementById("new-bill")?.scrollIntoView());
   };
   const recordPayment = async (event) => {
     event.preventDefault();
@@ -209,14 +242,7 @@ export function IndiaBillingPage() {
       mode: template.mode,
       reverseCharge: template.reverseCharge === true,
       notes: template.notes,
-      lines: template.lines.map((line) => ({
-        description: line.description,
-        hsnSac: line.hsnSac,
-        quantity: line.quantity,
-        unitPrice: String(line.unitMinor / 100),
-        discount: String(line.discountMinor / 100),
-        gstRate: String(line.gstRateBasisPoints / 100),
-      })),
+      lines: formLines(template.lines),
     }));
   };
   const deleteTemplate = (template) => {
@@ -386,8 +412,15 @@ export function IndiaBillingPage() {
               ) : null}
             </div>
           </section>
+          <RecurringPanel kind="sale" version={data} disabled={Boolean(busy)} onReview={reviewRepeat} />
           <form className="accounting-panel billing-form" onSubmit={issue}>
-            <h2>New bill</h2>
+            <h2 id="new-bill">New bill</h2>
+            {repeating ? (
+              <p className="notice" role="status">
+                Checking {repeating.label}. Change anything that is different, then issue it.{" "}
+                <button type="button" className="link-btn" onClick={clearBill}>Cancel</button>
+              </p>
+            ) : null}
             <div className="billing-fields">
               <label>
                 Document type
@@ -644,6 +677,14 @@ export function IndiaBillingPage() {
                         onClick={() => print(sale)}
                       >
                         Print
+                      </button>
+                      <button
+                        className="btn btn-quiet"
+                        disabled={sale.status !== "issued" || Boolean(busy)}
+                        aria-label={`Repeat ${sale.number} every month`}
+                        onClick={() => run("repeat", () => api.repeatMonthly("sale", sale.id), "This bill will be prepared every month for you to check.")}
+                      >
+                        Repeat monthly
                       </button>
                     </td>
                   </tr>

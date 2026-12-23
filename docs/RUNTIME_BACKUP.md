@@ -22,7 +22,7 @@ npm run data:backup -- --offline --data-root=D:/BusinessOS/data --file=D:/Backup
 
 Every regular file under the specified root is included, including `.vault-key`, owner password hashes, provider credentials, tenant state, signing keys, audit logs, pricing SQLite files and artifacts stored there. Symlinks and special files are refused. An operator root outside this directory must be backed up separately. Provider data, repository contents and files stored elsewhere are not included.
 
-The archive is compressed and encrypted with AES-256-GCM, a random salt/nonce and a scrypt-derived key. Existing backup files are never overwritten. Limit: 64 MiB of source content and 10,000 files; the encoded manifest is also limited to 128 MiB, and construction and restoration use memory. The encrypted file can be larger than the source content. This tool supports small stopped workspaces, not coordinated online snapshots of hosted services.
+The archive is compressed and encrypted with AES-256-GCM, a random salt/nonce and a scrypt-derived key. Existing backup files are never overwritten. Limit: 192 MiB of source content (64 MiB before version 0.1.4, so an older version cannot restore a larger backup) and 10,000 files; the encoded manifest is also limited to 384 MiB, and construction and restoration use memory. The encrypted file can be larger than the source content. This tool supports small stopped workspaces, not coordinated online snapshots of hosted services.
 
 ## Restore drill
 

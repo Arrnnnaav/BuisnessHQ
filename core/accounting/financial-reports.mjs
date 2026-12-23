@@ -123,13 +123,13 @@ export function buildFinancialReports(input, { from, to, cashAccountIds } = {}) 
 // prefixed, so spreadsheets can SUM them. The formula guard still applies to text cells.
 class CsvNumber { constructor(text) { this.text = text; } }
 const currencyDigits = (currency) => { try { return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits; } catch { return 2; } };
-const decimalAmount = (minor, digits) => { const negative = minor < 0; const text = String(Math.abs(minor)).padStart(digits + 1, "0"); const whole = digits ? `${text.slice(0, -digits)}.${text.slice(-digits)}` : text; return new CsvNumber(`${negative ? "-" : ""}${whole}`); };
+export const decimalAmount = (minor, digits) => { const negative = minor < 0; const text = String(Math.abs(minor)).padStart(digits + 1, "0"); const whole = digits ? `${text.slice(0, -digits)}.${text.slice(-digits)}` : text; return new CsvNumber(`${negative ? "-" : ""}${whole}`); };
 const csvCell = (value) => {
   if (value instanceof CsvNumber) return value.text;
   let text = String(value ?? ""); if (/^[=+\-@]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
-const csvRow = (...values) => values.map(csvCell).join(",");
+export const csvRow = (...values) => values.map(csvCell).join(",");
 
 export function financialReportCsv(report, type) {
   if (!report || typeof report !== "object") fail("Financial report is required"); const rows = []; const digits = currencyDigits(report.currency); const m = (minor) => decimalAmount(minor, digits);

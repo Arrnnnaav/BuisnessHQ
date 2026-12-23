@@ -56,9 +56,17 @@ if (!app.requestSingleInstanceLock()) {
         if (choice === 1) event.preventDefault();
       });
       window.webContents.setWindowOpenHandler(({ url }) => {
+        // Printable bills and invoices, built by BusinessOS's own page. No other new windows.
+        if (url.startsWith(`blob:${new URL(backend.url).origin}/`)) return { action: "allow", overrideBrowserWindowOptions: { parent: window, width: 900, height: 900, title: "Print", autoHideMenuBar: true, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } } };
         const external = externalHttpUrl(url, new URL(backend.url).origin);
         if (external) shell.openExternal(external);
         return { action: "deny" };
+      });
+      window.webContents.on("did-create-window", (child, { url: document }) => {
+        child.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+        child.webContents.on("will-navigate", (event, url) => { if (url !== document) event.preventDefault(); });
+        // The callback also reports "cancelled"; the document stays open either way.
+        child.webContents.once("did-finish-load", () => child.webContents.print({ printBackground: true }, () => {}));
       });
       window.webContents.on("will-navigate", (event, url) => {
         if (new URL(url).origin !== new URL(backend.url).origin) {
