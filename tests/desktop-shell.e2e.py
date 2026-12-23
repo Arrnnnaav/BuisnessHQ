@@ -157,6 +157,17 @@ try:
         page.get_by_label("Email address").fill("desktop-ui@example.test")
         page.get_by_label("Password", exact=True).fill("Desktop-ui-password-2026")
         page.get_by_role("button", name="Sign in", exact=True).click()
+        # Print opens the app's own document and asks to print it; other new windows stay blocked.
+        with page.context.expect_page() as printed:
+            page.evaluate("""() => { const opened = window.open(URL.createObjectURL(new Blob(['<h1>Printable bill</h1>'], { type: 'text/html' })), '_blank'); opened.opener = null; }""")
+        printed.value.get_by_role("heading", name="Printable bill").wait_for()
+        assert printed.value.evaluate("typeof window.businessosDesktop") == "undefined", "print window must not reach the desktop bridge"
+        print_log = profile / "test-print.log"
+        deadline = time.time() + 10
+        while not print_log.exists() and time.time() < deadline:
+            page.wait_for_timeout(100)
+        assert print_log.read_text(encoding="utf-8").startswith("blob:http://127.0.0.1:")
+        assert page.evaluate("window.open(location.href, '_blank') === null && window.open('data:text/html,x', '_blank') === null")
         nav_link(page, "Tasks").click()
         page.get_by_label("Task title").fill("Follow up after restart")
         page.get_by_role("button", name="Add task").click()

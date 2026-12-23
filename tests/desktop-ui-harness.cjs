@@ -65,6 +65,8 @@ if (process.env.BUSINESSOS_TEST_HIGH_ZOOM === "1") {
     window.webContents.on("did-finish-load", () => window.webContents.setZoomFactor(2));
   });
 }
+// Record print requests instead of opening the system print dialog.
+app.on("web-contents-created", (_event, contents) => { contents.print = () => appendFileSync(join(profile, "test-print.log"), `${contents.getURL()}\n`); });
 dialog.showErrorBox = (title, message) => { appendFileSync(join(profile, "test-shell-errors.log"), `${title}\n`); console.error(`${title}: ${message}`); };
 if (process.env.BUSINESSOS_TEST_CANCEL_UNSAVED_CLOSE === "1") {
   dialog.showMessageBoxSync = (_window, options) => {
