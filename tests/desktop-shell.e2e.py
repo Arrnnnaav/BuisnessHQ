@@ -147,7 +147,7 @@ try:
         page.get_by_text(f"Version: {version}", exact=True).wait_for()
         page.get_by_text("Automatic updates are not currently available.", exact=False).wait_for()
         page.get_by_role("heading", name="Encrypted desktop backup").wait_for()
-        page.get_by_text("Backups support up to 64 MiB of data and 10,000 files.", exact=False).wait_for()
+        page.get_by_text("Backups support up to 192 MiB of data and 10,000 files.", exact=False).wait_for()
         if HIGH_ZOOM:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "settings must fit at high zoom"
         assert page.get_by_role("heading", name="Customer sync (experimental)").count() == 0, "experimental sync must be hidden by default"
