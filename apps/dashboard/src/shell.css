@@ -338,7 +338,6 @@ button.primary:hover { background: #064b60; transform: translateY(-1px); }
 .guide-owner-only { background: #fff6e8; border: 1px solid #f0d3a4; }
 .guide-listening { margin: 0; color: #b3261e; font-weight: 600; }
 .guide-mic { flex: none; padding: 0 12px; }
-.guide-voice-language { border: 1px solid var(--line); border-radius: 8px; padding: 6px; font: inherit; background: transparent; color: inherit; }
 .guide-mic.is-listening { background: #b3261e; color: #fff; border-color: #b3261e; animation: pointai-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .guide-mic.is-listening { animation: none; } }
 @media (max-width: 600px) { .guide-panel { right: 12px; left: 12px; width: auto; bottom: 84px; display: flex; } }

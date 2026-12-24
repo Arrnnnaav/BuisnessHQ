@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { AiRuntime } from "../core/ai/ai-runtime.mjs";
-import { BuiltInAi, SEARCH_MODEL, TEXT_MODEL } from "../core/ai/built-in-ai.mjs";
+import { BuiltInAi, SEARCH_MODEL, TEXT_MODEL, VOICE_MODEL } from "../core/ai/built-in-ai.mjs";
 import { LocalEngine } from "../core/ai/local-engine.mjs";
-import { VoiceModelStore } from "../core/ai/voice-model.mjs";
+import { ModelStore } from "../core/ai/model-store.mjs";
 
 const pin = (id, name, content) => ({ id, name, revision: "abc", files: [[`${name}.gguf`, content.length, createHash("sha256").update(content).digest("hex")]] });
 const setup = async (text = "TEXTMODEL") => {
   const root = await mkdtemp(join(tmpdir(), "bos-built-in-")); const launches = [];
   const engine = new LocalEngine({ executable: process.execPath, spawnImpl: (file, args, options) => { launches.push(args); return spawn(file, [resolve("tests/fixtures/fake-llama-server.mjs"), ...args], options); } });
-  const files = { "t.gguf": text, "s.gguf": "SEARCH" };
-  const builtIn = new BuiltInAi({ engine, root, models: { text: pin("org/t", "t", text), search: pin("org/s", "s", "SEARCH") }, fetchImpl: async (url) => new Response(files[url.split("/").at(-1)]) });
+  const files = { "t.gguf": text, "s.gguf": "SEARCH", "v.gguf": "VOICE", "p.gguf": "PROJ" }; const voice = pin("org/v", "v", "VOICE"); voice.files.push(pin("org/v", "p", "PROJ").files[0]);
+  const builtIn = new BuiltInAi({ engine, root, models: { text: pin("org/t", "t", text), search: pin("org/s", "s", "SEARCH"), voice }, fetchImpl: async (url) => new Response(files[url.split("/").at(-1)]) });
   // Ollama is refused, so any answer below came from the built-in engine.
   const ai = new AiRuntime({ builtIn, fetchImpl: async () => { throw new Error("fetch failed"); } });
   return { root, launches, engine, builtIn, ai, done: async () => { await engine.stop(); await rm(root, { recursive: true, force: true }); } };
@@ -24,7 +24,7 @@ const setup = async (text = "TEXTMODEL") => {
 const route = { provider: "ollama" }; const messages = [{ role: "user", content: "hi" }];
 
 test("the shipped AI models are pinned to a revision and fingerprint", () => {
-  for (const model of [TEXT_MODEL, SEARCH_MODEL]) { assert.match(model.revision, /^[0-9a-f]{40}$/); assert.equal(model.files.length, 1); assert.match(model.files[0][2], /^[0-9a-f]{64}$/); }
+  for (const model of [TEXT_MODEL, SEARCH_MODEL, VOICE_MODEL]) { assert.match(model.revision, /^[0-9a-f]{40}$/); assert.ok(model.files.every(([name, size, hash]) => /^[\w.-]+\.gguf$/.test(name) && size > 0 && /^[0-9a-f]{64}$/.test(hash))); }
 });
 
 test("built-in AI downloads, answers, searches, stops and is removed without Ollama", async () => {
@@ -41,7 +41,9 @@ test("built-in AI downloads, answers, searches, stops and is removed without Oll
     assert.deepEqual(await ai.embed(["a", "bbb"]), [[1, 1], [3, 1]], "vectors keep the order of the texts");
     const url = `http://127.0.0.1:${launches[0][launches[0].indexOf("--port") + 1]}/v1/chat/completions`;
     assert.equal((await fetch(url, { method: "POST", body: "{}" })).status, 401, "other programs cannot use the engine");
-    await builtIn.remove(); assert.equal(engine.running.size, 0); assert.equal(engine.children.size, 0);
+    assert.equal(await builtIn.has("voice"), false, "voice is a separate choice"); await builtIn.stores.voice.pull();
+    assert.equal(await builtIn.transcribe("UklGRg=="), "heard UklGRg=="); await builtIn.removeVoice(); assert.equal(await builtIn.has("voice"), false);
+    assert.equal(engine.running.size, 2, "removing voice leaves answers running"); await builtIn.remove(); assert.equal(engine.running.size, 0); assert.equal(engine.children.size, 0);
     assert.equal(existsSync(join(root, "text/org/t")), false); assert.equal((await builtIn.status()).ready, false);
   } finally { await done(); }
 });
@@ -69,9 +71,9 @@ test("an interrupted model download continues, and a cancelled one leaves nothin
     return new Response(cut ? content.slice(from, 4) : content.slice(from), { status: from ? 206 : 200 });
   };
   try {
-    const store = new VoiceModelStore({ root, fetchImpl, model: pin("org/m", "m", content) });
+    const store = new ModelStore({ root, fetchImpl, model: pin("org/m", "m", content) });
     await assert.rejects(store.pull(), /continues where it stopped/); assert.equal((await store.status()).installed, false);
-    cut = false; await store.pull(); assert.deepEqual(ranges, [undefined, "bytes=4-"]); assert.equal(String(await store.read("m.gguf")), content);
+    cut = false; await store.pull(); assert.deepEqual(ranges, [undefined, "bytes=4-"]); assert.equal(readFileSync(join(root, "org/m/m.gguf"), "utf8"), content);
     await store.remove(); cut = "hang";
     const cancelled = assert.rejects(store.pull(), /cancelled/); while (!store.progress.bytes) await new Promise((next) => setTimeout(next, 10));
     await store.remove(); await cancelled; assert.equal(existsSync(join(root, "org/m")), false); assert.equal((await store.status()).downloading, false);

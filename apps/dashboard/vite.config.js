@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// The voice model's runtime (ONNX Runtime WebAssembly) is served from this app instead of
-// a CDN, so offline voice works in the desktop app under its `connect-src 'self'` policy.
+// The bill reader's runtime (ONNX Runtime WebAssembly) is served from this app instead of
+// a CDN, so reading bills works in the desktop app under its `connect-src 'self'` policy.
 const ORT_FILES = ["ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"];
 const localOrt = () => ({
   name: "businessos-local-ort",
@@ -33,5 +33,5 @@ export default defineConfig({
   plugins: [react(), localOrt()],
   build: { outDir: "dist", emptyOutDir: true },
   worker: { format: "es" },
-  server: { proxy: { "/api": "http://127.0.0.1:4173", "/models": "http://127.0.0.1:4173" } },
+  server: { proxy: { "/api": "http://127.0.0.1:4173" } },
 });

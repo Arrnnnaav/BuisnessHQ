@@ -6,6 +6,7 @@ This repository provides a local staging foundation, an AI/SEO vertical slice an
 
 ## Delivered in this repository
 
+- 2026-12-25 built-in AI: the Windows app carries its own engine (llama.cpp) and downloads Qwen3.5 4B, EmbeddingGemma and Qwen3-ASR on request, so Ollama is no longer needed. Scores and reasons are in [AI_MODELS.md](./AI_MODELS.md).
 - 2026-11-30 bank reconciliation (`SPEC-bank-reconciliation.md`): CSV statement import for a ledger bank account with flexible Indian/international column layouts, balance-checked imports, owner-confirmed matching (suggestions are never auto-applied), bank-only fee/interest journals with crash-safe idempotent posting, and immutable hash-verified reconciliation receipts that carry uncleared items forward between statements.
 - 2026-11-30 free local AI: Connections can download the Ollama models and an offline, hash-pinned Whisper voice model; lead ranking and the voice assistant work without paid keys, which remain optional.
 
@@ -52,7 +53,7 @@ This repository provides a local staging foundation, an AI/SEO vertical slice an
 - Internal PointAI: "where is it" questions highlight the real control on screen. Deterministic matching first, a model only as a validated fallback, sensitive fields never read or logged, and a playbook cache that re-resolves against the live DOM instead of storing coordinates. PointAI points; it never clicks, types or submits.
 - Owner authentication, isolated company profile/catalog storage, encrypted local credential vault, provider-selection model router, and a first-run onboarding dashboard.
 - Real local Ollama chat grounded in the tenant profile, catalog, Company Brain, and semantic index; non-private routing can use separately encrypted Gemini, NVIDIA, OpenRouter or OpenAI API keys. An explicit OpenAI mode uses the owner's separately funded API account. A failed local request may fall back only to its named provider with that provider's own key. [ChatGPT plan sharing is a separate gated integration](OPENAI_CUSTOMER_FUNDED_AI.md).
-- Qwen3 4B is the only local generative model. EmbeddingGemma is used only for semantic retrieval.
+- The desktop app answers with Qwen3.5 4B; Docker and source copies without the engine use Qwen3 4B through Ollama. EmbeddingGemma is used only for semantic retrieval.
 - Docker packaging starts the dashboard, persistent storage, Ollama, Qwen3 4B, and EmbeddingGemma with one `docker compose up -d --build` command.
 - The dashboard is an installable cross-platform PWA with a standalone window, icon, and desktop shortcut.
 - A managed, staging-enabled Pricing Agent adapter for `Arrnnnaav/Pricing-Agent`, with fixture ingestion, local SQLite history, synthetic competitor observations, and approval-only recommendations.

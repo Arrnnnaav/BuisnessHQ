@@ -10,7 +10,9 @@ createServer((request, response) => {
     if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return send(401, {});
     const data = JSON.parse(input);
     if (request.url === "/v1/embeddings") return send(200, { data: data.input.map((text, index) => ({ index, embedding: [text.length, 1] })).reverse() });
-    if (data.messages.at(-1).content === "hang") return undefined;
+    const { content } = data.messages.at(-1);
+    if (content === "hang") return undefined;
+    if (Array.isArray(content)) return send(200, { choices: [{ message: { content: ` heard ${content[0].input_audio.data} ` } }] });
     send(200, { choices: [{ message: { content: JSON.stringify({ json: Boolean(data.response_format), thinking: data.chat_template_kwargs.enable_thinking }) } }], usage: { prompt_tokens: 3, completion_tokens: 2 } });
   });
 }).listen(Number(value("--port")), value("--host"));

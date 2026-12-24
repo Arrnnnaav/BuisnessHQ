@@ -1,4 +1,5 @@
-"""AI & Connections: the built-in AI downloads with progress, cancels, continues, installs and is removed without Ollama."""
+"""AI & Connections: the built-in AI downloads with progress, cancels, continues, installs and is removed without Ollama. Speech is sent to it as WAV."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -22,8 +23,8 @@ with tempfile.TemporaryDirectory(prefix="bos-built-in-ai-ui-") as root:
     try:
         origin = re.search(r"http://127\.0\.0\.1:\d+", process.stdout.readline()).group()
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path=os.environ.get("BUSINESSOS_TEST_CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe"), headless=True)
-            page = browser.new_page()
+            browser = playwright.chromium.launch(executable_path=os.environ.get("BUSINESSOS_TEST_CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe"), headless=True, args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+            page = browser.new_context(permissions=["microphone"]).new_page()
             page.goto(origin)
             page.get_by_label("Your name").fill("Owner")
             page.get_by_label("Email address").fill("ai@example.test")
@@ -45,6 +46,7 @@ with tempfile.TemporaryDirectory(prefix="bos-built-in-ai-ui-") as root:
             page.goto(f"{origin}/connections")
             section = page.locator(".local-ai")
             section.get_by_role("button", name="Download AI").wait_for()
+            section.get_by_text("English and Hindi speech").wait_for()
             assert section.get_by_text("Install Ollama").count() == 0, "the engine is built in"
             section.get_by_role("button", name="Download AI").click()
             section.get_by_role("progressbar", name="AI download progress").wait_for()
@@ -61,12 +63,25 @@ with tempfile.TemporaryDirectory(prefix="bos-built-in-ai-ui-") as root:
             section.get_by_role("button", name="Remove").click()
             section.get_by_role("button", name="Download AI").wait_for()
 
-            # The spoken language is chosen and remembered.
+
+            # With the voice model installed, a recording reaches this computer's AI as 16 kHz mono WAV.
+            heard = []
+            page.route("**/api/voice-model", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"installed": True, "supported": True, "canRemove": True, "cloudVoiceAllowed": False, "totalBytes": 1, "progress": {"bytes": 1}})))
+            def transcribe(route):
+                heard.append(route.request.post_data_json)
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"text": "open invoices"}))
+            page.route("**/api/guide/transcribe", transcribe)
+            page.goto(f"{origin}/tasks")
             page.get_by_role("button", name="Open the assistant").click()
-            page.get_by_label("Language you speak").select_option("hi")
-            page.reload()
-            page.get_by_role("button", name="Open the assistant").click()
-            assert page.get_by_label("Language you speak").input_value() == "hi"
+            page.get_by_role("button", name="Speak to the assistant").click()
+            page.get_by_text("Listening…").wait_for()
+            page.wait_for_timeout(1500)
+            page.get_by_role("button", name="Stop listening").click()
+            page.get_by_text("open invoices", exact=True).first.wait_for()
+            wav = base64.b64decode(heard[0]["audio"])
+            assert heard[0]["mimeType"] == "audio/wav" and wav[:4] == b"RIFF" and wav[8:16] == b"WAVEfmt ", heard[0]["mimeType"]
+            assert int.from_bytes(wav[22:24], "little") == 1 and int.from_bytes(wav[24:28], "little") == 16000 and int.from_bytes(wav[34:36], "little") == 16
+            assert len(wav) == 44 + int.from_bytes(wav[40:44], "little") and len(wav) > 16000 and any(wav[44:]), len(wav)
             browser.close()
     finally:
         process.terminate(); process.wait(timeout=10)

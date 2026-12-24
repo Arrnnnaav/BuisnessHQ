@@ -99,14 +99,14 @@ export function FreeLocalAi({ aiStatus, onChanged }) {
             : "About 3 GB, once. Powers answers, the assistant, lead ranking and search. Keep this page open — it can take several minutes."}
         </Step>
         </>}
-        <Step done={voice?.installed} title="Download the voice model"
-              action={voice && (voice.installed
+        {voice?.supported && <Step done={voice.installed} title="Download the voice model"
+              action={(voice.installed
                 ? (voice.canRemove ? <button type="button" className="btn" onClick={removeVoice}>Remove</button> : null)
-                : <button type="button" className="btn btn-primary" disabled={voice.downloading} onClick={installVoice}>{voice.downloading ? `Downloading… ${percent}%` : "Download voice"}</button>)}>
-          {voice?.installed ? "Talk to the assistant offline. Recordings never leave this computer." : `${voice ? mb(voice.totalBytes) : "About 80 MB"}, once. Lets the assistant understand speech without any paid key.`}
+                : <button type="button" className="btn btn-primary" disabled={voice.downloading} onClick={installVoice}>{voice.downloading ? `Downloading… ${percent}%` : voice.progress.bytes > 0 ? "Continue download" : "Download voice"}</button>)}>
+          {voice?.installed ? "Talk to the assistant offline. Recordings never leave this computer." : `${mb(voice.totalBytes)}, once. Lets the assistant understand English and Hindi speech without any paid key.`}
           {voice?.downloading && <progress className="local-progress" max="100" value={percent} aria-label="Voice model download progress">{percent}%</progress>}
           {voice?.error && !voice.downloading && <span className="auth-error" role="alert"> {voice.error}</span>}
-        </Step>
+        </Step>}
       </ol>
       {error && <p className="auth-error" role="alert">{error}</p>}
     </section>

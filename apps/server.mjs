@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Webhook } from "svix";
 import { existsSync } from "node:fs";
@@ -33,7 +33,6 @@ import { SiteFixService } from "../plugins/seo/site-fix-service.mjs";
 import { BusinessProfileOAuth } from "../integrations/google/business-profile/oauth.mjs";
 import { GbpAutoPost } from "../core/gbp/auto-post.mjs";
 import { rankLeadsLocally, rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
-import { VoiceModelStore } from "../core/ai/voice-model.mjs";
 import { LOCAL_MODEL } from "../core/ai/model-router.mjs";
 import { BuiltInAi } from "../core/ai/built-in-ai.mjs";
 import { LocalEngine } from "../core/ai/local-engine.mjs";
@@ -114,7 +113,7 @@ const metaOAuth = new MetaOAuth();
 const aiEngine = new LocalEngine({ executable: process.env.BUSINESSOS_AI_ENGINE ?? resolve(appRoot, appRoot.endsWith(".asar") ? "../ai-engine" : "vendor/ai-engine", "llama-server.exe") });
 const builtInAi = new BuiltInAi({ engine: aiEngine, root: resolve(dataRoot, "models") });
 const ai = new AiRuntime({ builtIn: builtInAi });
-const voiceModel = new VoiceModelStore({ root: resolve(dataRoot, "models", "voice") });
+const voiceModel = builtInAi.stores.voice;
 const semantic = new SemanticIndexRegistry({ dataRoot: resolve(dataRoot, "tenants"), embed: (input) => ai.embed(input) });
 const auth = new AuthService({ stateFile: resolve(dataRoot, "auth.json"), singleOwner: process.env.BUSINESSOS_DESKTOP_MODE === "1" });
 const authAttempts = new AuthAttemptLimiter();
@@ -540,12 +539,13 @@ async function handleRequest(req, res) {
     if (url.pathname === "/api/voice-model") {
       const tenant = await tenants.get(user);
       const canRemove = process.env.BUSINESSOS_DESKTOP_MODE === "1";
-      const status = async () => ({ ...(await voiceModel.status()), canRemove, cloudVoiceAllowed: (tenant.profile.aiMode ?? "balanced") !== "private" });
+      const status = async () => ({ ...(await voiceModel.status()), installed: await builtInAi.has("voice"), supported: aiEngine.available, canRemove, cloudVoiceAllowed: (tenant.profile.aiMode ?? "balanced") !== "private" });
       if (req.method === "GET") return json(res, await status());
-      if (req.method === "POST") { voiceModel.pull().then(() => audit.record({ action: "voice-model.installed", ownerId: user.id, model: voiceModel.model.id }), (error) => audit.record({ action: "voice-model.failed", ownerId: user.id, reason: error.message })); return json(res, await status(), 202); }
+      if (req.method === "POST" && !aiEngine.available) return json(res, { error: "Offline voice is not included in this copy of BusinessOS." }, 409);
+      if (req.method === "POST") { voiceModel.pull().then(() => { audit.record({ action: "voice-model.installed", ownerId: user.id, model: voiceModel.model.id }); return rm(resolve(dataRoot, "models/voice/onnx-community"), { recursive: true, force: true }); /* the model used before 0.1.5 */ }).catch((error) => audit.record({ action: "voice-model.failed", ownerId: user.id, reason: error.message })); return json(res, await status(), 202); }
       if (req.method === "DELETE") {
         if (!canRemove) return json(res, { error: "The voice model is shared by everyone on this server. Ask the administrator to remove it." }, 403);
-        await voiceModel.remove(); audit.record({ action: "voice-model.removed", ownerId: user.id }); return json(res, await status());
+        await builtInAi.removeVoice(); audit.record({ action: "voice-model.removed", ownerId: user.id }); return json(res, await status());
       }
       return json(res, { error: "Unsupported voice model action" }, 405);
     }
@@ -554,6 +554,12 @@ async function handleRequest(req, res) {
     // Private AI mode.
     if (url.pathname === "/api/guide/transcribe" && req.method === "POST") {
       const input = await parseJsonBody(req, 4_000_000); const tenant = await tenants.get(user);
+      if (input.mimeType === "audio/wav" && await builtInAi.has("voice")) {
+        const bytes = Buffer.from(typeof input.audio === "string" ? input.audio : "", "base64");
+        if (bytes.subarray(0, 4).toString("latin1") !== "RIFF" || bytes.length > 2_500_000) return json(res, { error: "Record up to a minute of speech and try again." }, 400);
+        const text = await builtInAi.transcribe(bytes.toString("base64")); audit.record({ action: "ai.transcribed", ownerId: user.id, provider: "built-in" });
+        return json(res, { text });
+      }
       if ((tenant.profile.aiMode ?? "balanced") === "private") throw new Error("Voice typing needs a cloud AI provider, and your AI mode is Private. Type instead, or change AI mode in Business Profile.");
       const result = await ai.transcribe({ credentials: aiCredentialsFor(user.id), audio: input.audio, mimeType: input.mimeType });
       audit.record({ action: "ai.transcribed", ownerId: user.id, provider: result.provider });
@@ -1504,13 +1510,6 @@ async function handleRequest(req, res) {
       return json(res, report);
     }
     if (url.pathname.startsWith("/api/")) return json(res, { error: "Not found" }, 404);
-    // Pinned, hash-checked open model weights for in-browser speech recognition.
-    const voiceFile = url.pathname.match(/^\/models\/voice\/([^/]+\/[^/]+)\/(.+)$/);
-    if (voiceFile && req.method === "GET") {
-      const content = voiceFile[1] === voiceModel.model.id ? await voiceModel.read(voiceFile[2]) : null;
-      if (!content) return json(res, { error: "Not found" }, 404);
-      res.writeHead(200, { "content-type": voiceFile[2].endsWith(".json") ? "application/json" : "application/octet-stream", "cache-control": "public, max-age=31536000, immutable" }); res.end(content); return;
-    }
     const legacy = url.pathname.startsWith("/legacy/");
     if (legacy && !developerMode) return json(res, { error: "Not found" }, 404);
     const root = legacy ? legacyRoot : webRoot;
