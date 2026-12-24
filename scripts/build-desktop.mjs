@@ -23,6 +23,8 @@ const gitBeforeBuild = desktopGitState(root);
 await run("node_modules/vite/bin/vite.js", ["build"], resolve(root, "apps/dashboard"));
 const sourcesAfterBuild = desktopInputDigest(root, { includeGenerated: false });
 if (sourcesBeforeBuild.sha256 !== sourcesAfterBuild.sha256) throw new Error("Desktop release inputs changed during dashboard build; rebuild from a stable checkout");
+const { fetchAiEngine } = await import("./fetch-ai-engine.mjs"); // only once the sources are known to be stable
+await fetchAiEngine(root);
 const before = desktopInputDigest(root);
 // Signing: a classic certificate works through electron-builder's CSC_LINK/CSC_KEY_PASSWORD.
 // Azure Artifact Signing is enabled by these variables; the Azure credentials themselves

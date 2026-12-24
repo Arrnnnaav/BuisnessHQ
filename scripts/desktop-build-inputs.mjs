@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 export const desktopInputFiles = [
   "package.json", "package-lock.json", "apps/server.mjs", "apps/request-body.mjs", "apps/customer-sync-api.mjs", "apps/task-sync-api.mjs",
   "apps/dashboard/index.html", "apps/dashboard/package.json", "apps/dashboard/vite.config.js",
-  "scripts/build-desktop.mjs", "scripts/desktop-build-inputs.mjs", "docs/LOCAL_LAPTOP_DEPLOYMENT.md",
+  "scripts/build-desktop.mjs", "scripts/desktop-build-inputs.mjs", "scripts/fetch-ai-engine.mjs", "docs/LOCAL_LAPTOP_DEPLOYMENT.md",
 ];
 export const desktopInputDirectories = [
   "apps/desktop", "apps/dashboard/src", "apps/dashboard/dist", "apps/dashboard/public", "core",

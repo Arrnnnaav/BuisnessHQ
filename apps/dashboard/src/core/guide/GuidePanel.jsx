@@ -27,30 +27,18 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
-// Offline Whisper, run in a worker. One worker per page load; the model loads on first use.
-let voiceWorker;
-let voiceRequest = 0;
-async function transcribeLocally(blob) {
+// The built-in voice model reads plain WAV: one channel, 16 kHz, 16 bit.
+async function toWav(blob) {
   const context = new AudioContext({ sampleRate: 16000 });
-  let audio;
-  try { audio = (await context.decodeAudioData(await blob.arrayBuffer())).getChannelData(0); }
+  let samples;
+  try { samples = (await context.decodeAudioData(await blob.arrayBuffer())).getChannelData(0); }
   finally { context.close(); }
-  voiceWorker ??= new Worker(new URL("./voice-worker.js", import.meta.url), { type: "module" });
-  const worker = voiceWorker;
-  const id = (voiceRequest += 1);
-  return new Promise((resolve, reject) => {
-    const finish = (error, text) => {
-      clearTimeout(timer);
-      worker.removeEventListener("message", onMessage); worker.removeEventListener("error", onFailure); worker.removeEventListener("messageerror", onFailure);
-      if (error) { worker.terminate(); if (voiceWorker === worker) voiceWorker = undefined; reject(error); } else resolve(text);
-    };
-    const onMessage = ({ data }) => { if (data.id !== id) return; if (data.error) finish(new Error(`Local voice recognition failed: ${data.error}`)); else finish(null, data.text); };
-    const onFailure = () => finish(new Error("The offline voice model could not start. Reinstall it under AI & Connections, or type instead."));
-    // The first run loads about 80 MB of model; later runs take a few seconds.
-    const timer = setTimeout(() => finish(new Error("Offline voice took too long. Try a shorter message, or type instead.")), 120_000);
-    worker.addEventListener("message", onMessage); worker.addEventListener("error", onFailure); worker.addEventListener("messageerror", onFailure);
-    worker.postMessage({ id, audio }, [audio.buffer]);
-  });
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at, value) => [...value].forEach((letter, index) => view.setUint8(at + index, letter.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true); view.setUint32(28, 32000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 32767, true));
+  return new Blob([view], { type: "audio/wav" });
 }
 
 // Mic in, voice out. Order, cheapest and most private first: the free offline voice model
@@ -89,7 +77,8 @@ function useVoice({ onTranscript, onError }) {
       if (!blob.size || discardRef.current) return;
       setTranscribing(true);
       try {
-        const text = localModel ? await transcribeLocally(blob) : (await api.guideTranscribe({ audio: await blobToBase64(blob), mimeType: blob.type })).text;
+        const speech = localModel ? await toWav(blob) : blob;
+        const { text } = await api.guideTranscribe({ audio: await blobToBase64(speech), mimeType: speech.type });
         if (text) onTranscript(text); else onError("I didn't catch that. Try again.");
       } catch (cause) { onError(cause.message); }
       finally { setTranscribing(false); }

@@ -26,7 +26,7 @@ export function WebSearchResult({ query, onSearched }) {
   if (!found.results.length) return <p className="notice" role="status">Nothing useful was found. Try different words.</p>;
   return <article className="card web-answer"><h2>From the web</h2>
     {found.auditWarning && <p className="auth-error" role="alert">{found.auditWarning}</p>}
-    <div aria-live="polite">{answer.busy ? <p className="muted">Reading the results…</p> : answer.text ? <><p className="answer-text">{answer.text}</p><small className="muted">{answer.provider} · {answer.model} · Written from the short extracts below and can be wrong. Open the source before you rely on it.</small></> : <p className="muted">{answer.failed ? "The AI could not write a summary. The sources are below." : "Add a free local model under AI & Connections to get a short summary here."}</p>}</div>
+    <div aria-live="polite">{answer.busy ? <p className="muted">Reading the results…</p> : answer.text ? <><p className="answer-text">{answer.text}</p><small className="muted">{answer.provider === "built-in" ? "This computer" : answer.provider} · {answer.model} · Written from the short extracts below and can be wrong. Open the source before you rely on it.</small></> : <p className="muted">{answer.failed ? "The AI could not write a summary. The sources are below." : "Download the free AI under AI & Connections to get a short summary here."}</p>}</div>
     <h3>Sources</h3><ol>{found.results.map((item) => <li key={item.url}><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> <small className="muted">{new URL(item.url).hostname}</small><p>{item.snippet.length > 220 ? `${item.snippet.slice(0, 220)}…` : item.snippet}</p></li>)}</ol>
   </article>;
 }

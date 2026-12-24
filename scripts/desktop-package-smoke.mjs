@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -59,6 +59,11 @@ try {
     const state = await (await fetch(`${url}/api/task-sync/status`, { headers: { authorization: `Bearer ${token}` } })).json();
     assert.equal(state.request.state, "pending");
   } else assert.equal(taskRequest.status, 404, "task sync actions must be disabled by default");
+  const builtIn = await (await fetch(`${url}/api/built-in-ai`, { headers: { authorization: `Bearer ${token}` } })).json();
+  assert.equal(builtIn.supported, true, "the AI engine must be packaged beside app.asar"); assert.equal(builtIn.installed, false);
+  const engine = join(resources, "ai-engine");
+  execFileSync(join(engine, "llama-server.exe"), ["--version"], { stdio: "ignore", windowsHide: true, timeout: 30000 });
+  for (const file of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE-llama.cpp"]) await access(join(engine, file));
   assert.equal((await post("/api/apps/crm/install", {}, token)).status, 201);
   const invalidSearch = await post("/api/crm/research-search", { query: "--help" }, token);
   assert.equal(invalidSearch.status, 400, "packaged research search must reject command options as queries");

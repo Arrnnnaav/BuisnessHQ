@@ -3,15 +3,19 @@ const NVIDIA_API_URL = process.env.NVIDIA_API_URL ?? "https://integrate.api.nvid
 const OPENROUTER_API_URL = process.env.OPENROUTER_API_URL ?? "https://openrouter.ai/api/v1";
 
 export class AiRuntime {
-  constructor({ ollamaUrl = DEFAULT_OLLAMA_URL, fetchImpl = fetch } = {}) { this.ollamaUrl = ollamaUrl.replace(/\/$/, ""); this.fetch = fetchImpl; }
+  constructor({ ollamaUrl = DEFAULT_OLLAMA_URL, fetchImpl = fetch, builtIn = null } = {}) { this.ollamaUrl = ollamaUrl.replace(/\/$/, ""); this.fetch = fetchImpl; this.builtIn = builtIn; }
 
-  async status() {
+  // "ollama" is the route name for everything on this computer: the built-in engine when its
+  // model is downloaded, otherwise an Ollama the owner already runs.
+  async status() { const [ollama, builtIn] = await Promise.all([this.#ollamaStatus(), this.builtIn?.status() ?? { supported: false, ready: false }]); return { ollama, builtIn }; }
+
+  async #ollamaStatus() {
     try {
       const response = await this.fetch(`${this.ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(3000) });
       if (!response.ok) throw new Error(`Ollama returned ${response.status}`);
       const data = await response.json();
-      return { ollama: { available: true, models: (data.models ?? []).map((model) => ({ name: model.name, size: model.size, modifiedAt: model.modified_at })) } };
-    } catch (error) { return { ollama: { available: false, models: [], error: error.message } }; }
+      return { available: true, models: (data.models ?? []).map((model) => ({ name: model.name, size: model.size, modifiedAt: model.modified_at })) };
+    } catch (error) { return { available: false, models: [], error: error.message }; }
   }
 
   async pullModel(model) {
@@ -22,6 +26,7 @@ export class AiRuntime {
   }
 
   async embed(input, model = "embeddinggemma") {
+    if (await this.builtIn?.has("search")) return this.builtIn.embed(Array.isArray(input) ? input : [input]);
     const response = await this.fetch(`${this.ollamaUrl}/api/embed`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model, input: Array.isArray(input) ? input : [input] }), signal: AbortSignal.timeout(5 * 60 * 1000) });
     if (!response.ok) throw new Error(`Ollama embedding failed: ${response.status} ${await response.text()}`);
     const data = await response.json(); return data.embeddings ?? [];
@@ -54,7 +59,7 @@ export class AiRuntime {
     const network = /fetch failed|ECONNREFUSED|ENOTFOUND|timeout|aborted/i.test(error?.message ?? "")
       || /ECONNREFUSED|ENOTFOUND/.test(error?.cause?.code ?? "");
     if (!network) return error;
-    return new Error("No AI is available yet. Set one up under AI & Connections — either install the local model or add a provider key.");
+    return new Error("No AI is available yet. Set one up under AI & Connections — either download the free AI or add a provider key.");
   }
 
   async generate({ route, apiKey, credentials, messages, structured = false, temperature = 0.2 }) {
@@ -62,6 +67,7 @@ export class AiRuntime {
     const providerKey = credentials ? credentials[route.provider] : apiKey;
     if (route.provider === "ollama") {
       try {
+        if (await this.builtIn?.has("text")) return { ...await this.builtIn.generate({ messages, structured, temperature }), provider: "built-in", fallback: false, durationMs: Date.now() - started };
         const response = await this.fetch(`${this.ollamaUrl}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "qwen3:4b-instruct", messages, stream: false, format: structured ? "json" : undefined, options: { temperature, num_ctx: 4096 } }), signal: AbortSignal.timeout(5 * 60 * 1000) });
         if (!response.ok) throw new Error(`Ollama generation failed: ${response.status} ${await response.text()}`);
         const data = await response.json();

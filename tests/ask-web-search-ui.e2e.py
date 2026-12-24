@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix="bos-ask-web-ui-") as root:
             button.click()
             link = page.get_by_role("link", name="Paper bags <b>GST</b>")
             link.wait_for()
-            page.get_by_text("Add a free local model", exact=False).wait_for()
+            page.get_by_text("Download the free AI", exact=False).wait_for()
             assert link.get_attribute("href") == result["url"] and link.get_attribute("rel") == "noreferrer"
             assert sent == [{"query": "GST on paper bags"}], sent
 

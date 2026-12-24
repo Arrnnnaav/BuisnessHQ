@@ -27,7 +27,7 @@ export async function rankLeadsWithJev({ apiKey, business, leads, model = "jev-1
 }
 
 // Free alternative to Jev: the same fit/intent rubric scored by the owner's own AI route
-// (local Ollama by default, so nothing leaves the computer and nothing is billed). Model
+// (AI on this computer by default, so nothing leaves the computer and nothing is billed). Model
 // output is validated exactly like Jev's; anything malformed fails rather than guessing.
 export async function rankLeadsLocally({ generate, business, leads, model = "local" }) {
   if (typeof generate !== "function") throw Object.assign(new Error("Set up local AI in AI & Connections to rank leads for free, or add a TypeSafe key"), { status: 409 });
@@ -48,5 +48,5 @@ export async function rankLeadsLocally({ generate, business, leads, model = "loc
     if (!score || !valid(score.fit, 2) || !valid(score.intent, 2) || !valid(score.confidence, 1)) throw Object.assign(new Error("The local AI returned an incomplete ranking. Try again."), { status: 502 });
     return { id: lead.id, title: lead.title, status: lead.status, fit: score.fit, intent: score.intent, confidence: score.confidence, priority: (score.fit + score.intent) / 4 };
   }).sort((a, b) => b.priority - a.priority || String(a.id).localeCompare(String(b.id)));
-  return { model: result.model ? `${result.provider}:${result.model}` : model, ranked, evaluated: ranked.length, inputTokens: result.usage?.inputTokens ?? null, free: result.provider === "ollama" };
+  return { model: result.model ? `${result.provider}:${result.model}` : model, ranked, evaluated: ranked.length, inputTokens: result.usage?.inputTokens ?? null, free: ["ollama", "built-in"].includes(result.provider) };
 }
