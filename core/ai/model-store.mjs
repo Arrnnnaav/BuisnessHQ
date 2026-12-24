@@ -46,18 +46,23 @@ export class ModelStore {
     if (missing && disk.bavail * disk.bsize < missing + 500_000_000) throw new Error(`Not enough free disk space. Free up about ${Math.ceil((missing + 500_000_000) / 1e9)} GB and try again.`);
     for (const [name, size, sha256] of this.model.files) {
       if (await this.#present([name, size])) { this.progress.bytes += size; continue; }
-      await this.#fetchFile(name, size, sha256);
+      // Connections often drop during a long download: carry on for as long as each try gets further.
+      for (const before = this.progress.bytes; ;) {
+        const reached = this.progress.bytes;
+        try { await this.#fetchFile(name, size, sha256, before); break; }
+        catch (error) { if (error.final || this.abort.signal.aborted || this.progress.bytes <= reached) throw this.abort.signal.reason ?? error; }
+      }
     }
   }
 
-  async #fetchFile(name, size, sha256) {
+  async #fetchFile(name, size, sha256, before) {
     const target = resolve(this.dir, name); const part = `${target}.part`;
     await mkdir(dirname(target), { recursive: true });
     let hash = createHash("sha256");
     let have = (await stat(part).catch(() => null))?.size ?? 0;
     if (have > size) have = 0;
     if (have) for await (const chunk of createReadStream(part, { end: have - 1 })) hash.update(chunk);
-    const before = this.progress.bytes;
+    this.progress.bytes = Math.max(this.progress.bytes, before + have);
     if (have < size) {
       // A download may take hours on a slow line, so only silence ends it, not total time.
       const stalled = new AbortController(); let timer;
@@ -76,12 +81,14 @@ export class ModelStore {
             this.progress.bytes = before + have;
           }
         } finally { await file.close(); }
+      } catch (error) {
+        throw /fetch failed|terminated/.test(error.message) ? new Error("The internet connection was lost. Try again; the download continues where it stopped.", { cause: error }) : error;
       } finally { clearTimeout(timer); }
       if (have < size) throw new Error("The download stopped early. Try again; it continues where it stopped.");
     }
     if (have !== size || hash.digest("hex") !== sha256) {
       await rm(part, { force: true });
-      throw new Error(`Model file ${name} did not match its expected fingerprint. Nothing was installed from it.`);
+      throw Object.assign(new Error(`Model file ${name} did not match its expected fingerprint. Nothing was installed from it.`), { final: true });
     }
     await rename(part, target);
     this.progress.bytes = before + size;

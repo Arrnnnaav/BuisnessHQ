@@ -73,7 +73,7 @@ test("an interrupted model download continues, and a cancelled one leaves nothin
   try {
     const store = new ModelStore({ root, fetchImpl, model: pin("org/m", "m", content) });
     await assert.rejects(store.pull(), /continues where it stopped/); assert.equal((await store.status()).installed, false);
-    cut = false; await store.pull(); assert.deepEqual(ranges, [undefined, "bytes=4-"]); assert.equal(readFileSync(join(root, "org/m/m.gguf"), "utf8"), content);
+    cut = false; await store.pull(); assert.deepEqual(ranges, [undefined, "bytes=4-", "bytes=4-"], "it carries on by itself until a try gets no further"); assert.equal(readFileSync(join(root, "org/m/m.gguf"), "utf8"), content);
     await store.remove(); cut = "hang";
     const cancelled = assert.rejects(store.pull(), /cancelled/); while (!store.progress.bytes) await new Promise((next) => setTimeout(next, 10));
     await store.remove(); await cancelled; assert.equal(existsSync(join(root, "org/m")), false); assert.equal((await store.status()).downloading, false);

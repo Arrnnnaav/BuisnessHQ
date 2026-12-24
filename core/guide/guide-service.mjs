@@ -122,7 +122,7 @@ const PAGE_HELP = {
     title: "AI & Connections",
     what: "Which AI runs your work, and which of your accounts are connected.",
     can: ["Connect an account", "Choose between private and higher-quality AI"],
-    how: ["Under 'AI providers', paste a key and press 'Verify and connect'", "Or install the local model to keep everything on this computer", "Press 'Remove key' to disconnect"],
+    how: ["Under 'AI providers', paste a key and press 'Verify and connect'", "Or press 'Download AI' to keep everything on this computer, free", "Press 'Remove key' to disconnect"],
   },
   "/test-lab": {
     title: "Test Lab",

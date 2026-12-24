@@ -31,7 +31,7 @@ export async function fetchAiEngine(root = resolve(".")) {
   if (!existsSync(join(work, "llama-server.exe"))) throw new Error("AI engine archive has no llama-server.exe");
   // A new Windows computer may not have the Visual C++ runtime. Microsoft allows shipping these beside the program.
   for (const name of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) await copyFile(join(system, name), join(work, name));
-  await copyFile(resolve(root, "docs/licenses/llama.cpp.txt"), join(work, "LICENSE-llama.cpp"));
+  await copyFile(resolve(root, "apps/desktop/LICENSE-llama.cpp.txt"), join(work, "LICENSE-llama.cpp"));
   await rm(target, { recursive: true, force: true }); await rename(work, target);
   return target;
 }

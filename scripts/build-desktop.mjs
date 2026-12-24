@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { createReadStream, readFileSync } from "node:fs";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fetchAiEngine } from "./fetch-ai-engine.mjs";
 import { desktopGitState, desktopInputDigest } from "./desktop-build-inputs.mjs";
 
 const root = resolve(".");
@@ -19,12 +18,13 @@ const hashFile = async (path) => {
   return digest.digest("hex");
 };
 
-await fetchAiEngine(root);
 const sourcesBeforeBuild = desktopInputDigest(root, { includeGenerated: false });
 const gitBeforeBuild = desktopGitState(root);
 await run("node_modules/vite/bin/vite.js", ["build"], resolve(root, "apps/dashboard"));
 const sourcesAfterBuild = desktopInputDigest(root, { includeGenerated: false });
 if (sourcesBeforeBuild.sha256 !== sourcesAfterBuild.sha256) throw new Error("Desktop release inputs changed during dashboard build; rebuild from a stable checkout");
+const { fetchAiEngine } = await import("./fetch-ai-engine.mjs"); // only once the sources are known to be stable
+await fetchAiEngine(root);
 const before = desktopInputDigest(root);
 // Signing: a classic certificate works through electron-builder's CSC_LINK/CSC_KEY_PASSWORD.
 // Azure Artifact Signing is enabled by these variables; the Azure credentials themselves
