@@ -30,7 +30,7 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
 // Offline Whisper, run in a worker. One worker per page load; the model loads on first use.
 let voiceWorker;
 let voiceRequest = 0;
-async function transcribeLocally(blob) {
+async function transcribeLocally(blob, language) {
   const context = new AudioContext({ sampleRate: 16000 });
   let audio;
   try { audio = (await context.decodeAudioData(await blob.arrayBuffer())).getChannelData(0); }
@@ -49,15 +49,21 @@ async function transcribeLocally(blob) {
     // The first run loads about 80 MB of model; later runs take a few seconds.
     const timer = setTimeout(() => finish(new Error("Offline voice took too long. Try a shorter message, or type instead.")), 120_000);
     worker.addEventListener("message", onMessage); worker.addEventListener("error", onFailure); worker.addEventListener("messageerror", onFailure);
-    worker.postMessage({ id, audio }, [audio.buffer]);
+    worker.postMessage({ id, audio, language }, [audio.buffer]);
   });
 }
+
+// The offline model hears every recording as English unless it is told the language.
+const VOICE_LANGUAGES = { en: "English", hi: "हिन्दी" };
+const savedVoiceLanguage = () => { try { const saved = localStorage.getItem("businessos.voice-language"); if (VOICE_LANGUAGES[saved]) return saved; } catch { /* storage is off */ } return navigator.language?.startsWith("hi") ? "hi" : "en"; };
 
 // Mic in, voice out. Order, cheapest and most private first: the free offline voice model
 // when installed; otherwise the browser's own recognition; otherwise a connected cloud key.
 function useVoice({ onTranscript, onError }) {
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [language, setLanguageState] = useState(savedVoiceLanguage);
+  const setLanguage = (value) => { setLanguageState(value); try { localStorage.setItem("businessos.voice-language", value); } catch { /* storage is off */ } };
   const [localModel, setLocalModel] = useState(false);
   const [cloudVoiceAllowed, setCloudVoiceAllowed] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(() => localStorage.getItem("guide.speak") === "1");
@@ -89,7 +95,7 @@ function useVoice({ onTranscript, onError }) {
       if (!blob.size || discardRef.current) return;
       setTranscribing(true);
       try {
-        const text = localModel ? await transcribeLocally(blob) : (await api.guideTranscribe({ audio: await blobToBase64(blob), mimeType: blob.type })).text;
+        const text = localModel ? await transcribeLocally(blob, language) : (await api.guideTranscribe({ audio: await blobToBase64(blob), mimeType: blob.type })).text;
         if (text) onTranscript(text); else onError("I didn't catch that. Try again.");
       } catch (cause) { onError(cause.message); }
       finally { setTranscribing(false); }
@@ -98,7 +104,7 @@ function useVoice({ onTranscript, onError }) {
     discardRef.current = false;
     stopRef.current = () => recorder.state === "recording" && recorder.stop();
     setListening(true);
-  }, [onTranscript, onError, localModel]);
+  }, [onTranscript, onError, localModel, language]);
 
   const listen = useCallback(() => {
     if (stopRef.current) { stopRef.current(); return; }
@@ -107,7 +113,7 @@ function useVoice({ onTranscript, onError }) {
     if (!cloudVoiceAllowed) { onError("Your AI mode is Private, so speech can only be understood on this computer. Download the free voice model under AI & Connections, or type instead."); return; }
     if (browserFailed.current) { if (canRecord) record(); else onError("Voice is not available in this browser. Type instead."); return; }
     const recognition = new SpeechRecognition();
-    recognition.lang = navigator.language || "en-US";
+    recognition.lang = language === "hi" ? "hi-IN" : navigator.language?.startsWith("en") ? navigator.language : "en-IN";
     recognition.interimResults = false;
     discardRef.current = false;
     let heard = false;
@@ -120,12 +126,12 @@ function useVoice({ onTranscript, onError }) {
     recognition.start();
     stopRef.current = () => recognition.stop();
     setListening(true);
-  }, [onTranscript, onError, record, localModel, cloudVoiceAllowed]);
+  }, [onTranscript, onError, record, localModel, cloudVoiceAllowed, language]);
 
   // Stop listening and throw away whatever was heard (panel closed or unmounted).
   const cancel = useCallback(() => { discardRef.current = true; stopRef.current?.(); if (canSpeak) window.speechSynthesis.cancel(); }, []);
   useEffect(() => cancel, [cancel]);
-  return { listening, transcribing, localModel, listen, cancel, speak, speakReplies, setSpeakReplies, available: (Boolean(SpeechRecognition) && cloudVoiceAllowed) || canRecord };
+  return { language, setLanguage, listening, transcribing, localModel, listen, cancel, speak, speakReplies, setSpeakReplies, available: (Boolean(SpeechRecognition) && cloudVoiceAllowed) || canRecord };
 }
 
 function Suggestion({ item, onAct }) {
@@ -270,6 +276,7 @@ export function GuidePanel({ open, onClose, navigation }) {
           {context?.page && <small className="muted"> · {context.page.title}</small>}
         </div>
         <div className="guide-header-tools">
+          {voice.available && <select className="guide-voice-language" aria-label="Language you speak" title="Language you speak" value={voice.language} disabled={voice.listening || voice.transcribing} onChange={(event) => voice.setLanguage(event.target.value)}>{Object.entries(VOICE_LANGUAGES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>}
           {canSpeak && (
             <button type="button" className={`icon-btn${voice.speakReplies ? " is-on" : ""}`} aria-pressed={voice.speakReplies}
                     aria-label={voice.speakReplies ? "Stop reading replies aloud" : "Read replies aloud"}

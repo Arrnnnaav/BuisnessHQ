@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../services/api.js";
 
-// Everything BusinessOS needs from AI can run free on this computer: Ollama for answers,
-// the assistant and lead ranking; a small open Whisper model for voice. Paid keys below
-// this section are optional upgrades, never requirements.
+// Everything BusinessOS needs from AI can run free on this computer. The desktop app carries
+// its own engine and only downloads the models; a copy without the engine uses Ollama.
+// Paid keys below this section are optional upgrades, never requirements.
 const TEXT_MODEL = "qwen3:4b-instruct";
 const EMBED_MODEL = "embeddinggemma";
-const mb = (bytes) => `${Math.round(bytes / 1_000_000)} MB`;
+const mb = (bytes) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 
 function Step({ done, title, children, action }) {
   return (
@@ -23,11 +23,14 @@ function Step({ done, title, children, action }) {
 
 export function FreeLocalAi({ aiStatus, onChanged }) {
   const [voice, setVoice] = useState(null);
+  const [own, setOwn] = useState(aiStatus?.builtIn ?? {});
+  const [removing, setRemoving] = useState(false);
   const [pulling, setPulling] = useState("");
   const [error, setError] = useState("");
   const ollama = aiStatus?.ollama ?? {};
   const has = (name) => (ollama.models ?? []).some((model) => model.name === name || model.name.startsWith(`${name}:`));
-  const ready = ollama.available && has(TEXT_MODEL);
+  const ollamaReady = ollama.available && has(TEXT_MODEL);
+  const ready = own.ready || ollamaReady;
   const missing = [TEXT_MODEL, EMBED_MODEL].filter((name) => !has(name));
 
   const refreshVoice = useCallback(() => api.voiceModelStatus().then(setVoice).catch((cause) => setError(cause.message)), []);
@@ -38,6 +41,18 @@ export function FreeLocalAi({ aiStatus, onChanged }) {
     const timer = setInterval(refreshVoice, 1500);
     return () => clearInterval(timer);
   }, [voice?.downloading, refreshVoice]);
+
+  const refreshOwn = useCallback(() => api.builtInAiStatus().then(setOwn).catch((cause) => setError(cause.message)), []);
+  useEffect(() => { refreshOwn(); }, [refreshOwn]);
+  useEffect(() => {
+    if (!own.downloading) return undefined;
+    const timer = setInterval(refreshOwn, 1500);
+    return () => { clearInterval(timer); onChanged(); }; // the download ended: show the new AI route
+  }, [own.downloading, refreshOwn]);
+
+  const installOwn = async () => { setError(""); try { setOwn(await api.installBuiltInAi()); } catch (cause) { setError(cause.message); } };
+  const removeOwn = async () => { setError(""); setRemoving(true); try { setOwn(await api.removeBuiltInAi()); await onChanged(); } catch (cause) { setError(cause.message); } finally { setRemoving(false); } };
+  const ownPercent = own.totalBytes ? Math.floor((own.bytes / own.totalBytes) * 100) : 0;
 
   const pullText = async () => {
     setError("");
@@ -61,6 +76,15 @@ export function FreeLocalAi({ aiStatus, onChanged }) {
         <span className={`tag ${ready ? "green" : "warning"}`}>{ready ? "Ready" : "Set up below"}</span>
       </div>
       <ol className="local-steps">
+        {own.supported ? <Step done={own.installed} title="Download the AI"
+              action={own.canChange && (own.installed || own.downloading
+                ? <button type="button" className="btn" disabled={removing} onClick={removeOwn}>{own.downloading ? "Cancel" : "Remove"}</button>
+                : <button type="button" className="btn btn-primary" disabled={removing} onClick={installOwn}>{own.bytes > 0 ? "Continue download" : "Download AI"}</button>)}>
+          {own.installed ? "Installed. It answers questions, powers the assistant, ranks leads and searches your business facts, with no internet needed."
+            : `${mb(own.totalBytes ?? 0)}, once. Answers questions, powers the assistant, ranks leads and searches your business facts. Needs 8 GB of memory. You can keep working while it downloads.${ollamaReady ? " Answers already work through Ollama; after this you no longer need it." : ""}`}
+          {own.downloading && <><progress className="local-progress" max="100" value={ownPercent} aria-label="AI download progress">{ownPercent}%</progress> {ownPercent}% of {mb(own.totalBytes)}</>}
+          {own.error && !own.downloading && <span className="auth-error" role="alert"> {own.error}</span>}
+        </Step> : <>
         <Step done={ollama.available} title="Install Ollama"
               action={!ollama.available && <>
                 <a className="btn" href="https://ollama.com/download" target="_blank" rel="noreferrer">Get Ollama</a>
@@ -74,6 +98,7 @@ export function FreeLocalAi({ aiStatus, onChanged }) {
             : ready ? `The main model is ready. Add the search model (about 600 MB) so answers can find related facts in your Company Brain.`
             : "About 3 GB, once. Powers answers, the assistant, lead ranking and search. Keep this page open — it can take several minutes."}
         </Step>
+        </>}
         <Step done={voice?.installed} title="Download the voice model"
               action={voice && (voice.installed
                 ? (voice.canRemove ? <button type="button" className="btn" onClick={removeVoice}>Remove</button> : null)

@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, readFileSync } from "node:fs";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fetchAiEngine } from "./fetch-ai-engine.mjs";
 import { desktopGitState, desktopInputDigest } from "./desktop-build-inputs.mjs";
 
 const root = resolve(".");
@@ -18,6 +19,7 @@ const hashFile = async (path) => {
   return digest.digest("hex");
 };
 
+await fetchAiEngine(root);
 const sourcesBeforeBuild = desktopInputDigest(root, { includeGenerated: false });
 const gitBeforeBuild = desktopGitState(root);
 await run("node_modules/vite/bin/vite.js", ["build"], resolve(root, "apps/dashboard"));

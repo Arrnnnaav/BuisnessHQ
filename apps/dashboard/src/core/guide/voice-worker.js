@@ -16,7 +16,7 @@ let recognizer;
 self.onmessage = async ({ data }) => {
   try {
     recognizer ??= pipeline("automatic-speech-recognition", MODEL, { dtype: { encoder_model: "q8", decoder_model_merged: "q8" }, device: "wasm" });
-    const output = await (await recognizer)(data.audio, { task: "transcribe", chunk_length_s: 30 });
+    const output = await (await recognizer)(data.audio, { task: "transcribe", language: data.language, chunk_length_s: 30 });
     self.postMessage({ id: data.id, text: String(output?.text ?? "").trim() });
   } catch (error) {
     recognizer = undefined;

@@ -92,6 +92,7 @@ jobs:
       - run: python tests/research-ui.e2e.py --packaged
       - run: python tests/ocr-bill-ui.e2e.py --packaged
       - run: python tests/ask-web-search-ui.e2e.py --packaged
+      - run: python tests/built-in-ai-ui.e2e.py --packaged
       - run: python tests/catalog-ui.e2e.py --packaged
       - run: python tests/home-response-ui.e2e.py --packaged
       - run: python tests/follow-up-rollover.e2e.py --packaged

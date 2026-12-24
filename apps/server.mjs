@@ -35,6 +35,8 @@ import { GbpAutoPost } from "../core/gbp/auto-post.mjs";
 import { rankLeadsLocally, rankLeadsWithJev } from "../integrations/typesafe/jev.mjs";
 import { VoiceModelStore } from "../core/ai/voice-model.mjs";
 import { LOCAL_MODEL } from "../core/ai/model-router.mjs";
+import { BuiltInAi } from "../core/ai/built-in-ai.mjs";
+import { LocalEngine } from "../core/ai/local-engine.mjs";
 import { getReceivedEmail, receivedEmailMatchesAddress, sendCustomerReply, sendIntakeAcknowledgment } from "../integrations/email/resend-client.mjs";
 import { listWhatsAppTemplates, sendWhatsAppReply, sendWhatsAppTemplate } from "../integrations/whatsapp/cloud-client.mjs";
 import { LinkedInSocialClient, MetaSocialClient } from "../integrations/social/provider-clients.mjs";
@@ -108,7 +110,10 @@ const opportunityEngine = new SeoOpportunityEngine(); const prePublishValidator 
 const searchConsoleOAuth = new SearchConsoleOAuth();
 const gbpOAuth = new BusinessProfileOAuth({ clientId: process.env.GOOGLE_BUSINESS_CLIENT_ID, clientSecret: process.env.GOOGLE_BUSINESS_CLIENT_SECRET, redirectUri: process.env.BUSINESSOS_PUBLIC_ORIGIN ? new URL("/api/google-business/oauth/callback", process.env.BUSINESSOS_PUBLIC_ORIGIN).href : null });
 const metaOAuth = new MetaOAuth();
-const ai = new AiRuntime();
+// The packaged engine sits beside app.asar because Windows cannot run a program from inside it.
+const aiEngine = new LocalEngine({ executable: process.env.BUSINESSOS_AI_ENGINE ?? resolve(appRoot, appRoot.endsWith(".asar") ? "../ai-engine" : "vendor/ai-engine", "llama-server.exe") });
+const builtInAi = new BuiltInAi({ engine: aiEngine, root: resolve(dataRoot, "models") });
+const ai = new AiRuntime({ builtIn: builtInAi });
 const voiceModel = new VoiceModelStore({ root: resolve(dataRoot, "models", "voice") });
 const semantic = new SemanticIndexRegistry({ dataRoot: resolve(dataRoot, "tenants"), embed: (input) => ai.embed(input) });
 const auth = new AuthService({ stateFile: resolve(dataRoot, "auth.json"), singleOwner: process.env.BUSINESSOS_DESKTOP_MODE === "1" });
@@ -146,7 +151,7 @@ const aiCredentialsFor = (ownerId) => ({ gemini: vault.get(ownerId, "gemini") ??
 const aiRouteFor = (ownerId, status, selection = {}) => {
   const credentials = aiCredentialsFor(ownerId);
   // Ollama running without the model downloaded is not ready: every call would 404.
-  const localReady = status.ollama.available && (status.ollama.models ?? []).some((model) => model.name === LOCAL_MODEL || model.name.startsWith(`${LOCAL_MODEL}:`));
+  const localReady = status.builtIn.ready || status.ollama.available && (status.ollama.models ?? []).some((model) => model.name === LOCAL_MODEL || model.name.startsWith(`${LOCAL_MODEL}:`));
   const route = new ModelRouter({ configured: (provider) => provider === "ollama" ? localReady : Boolean(credentials[provider]) }).select(selection);
   return { route, credentials };
 };
@@ -300,6 +305,7 @@ const crmEnabled = (ownerId) => lifecycle.list(ownerId).some((record) => record.
 const knowledgeDocument = (record) => ({ id: `brain:${record.id}`, type: "knowledge", sourceId: record.id, text: `${record.type}: ${record.key}. ${record.value}`, metadata: { status: record.status, confidence: record.confidence, tags: record.tags } });
 const catalogDocument = (item) => ({ id: `catalog:${item.id}`, type: "catalog", sourceId: item.id, text: `${item.name}. ${item.description}. Category ${item.category}. Price ${item.price ?? "not verified"} ${item.currency}. Unit ${item.unit}.`, metadata: { sku: item.sku, active: item.active } });
 const safeIndex = async (ownerId, documents) => { try { return await (await semantic.get(ownerId)).upsert(documents); } catch (error) { audit.record({ action: "semantic.index-deferred", ownerId, reason: error.message }); return []; } };
+const reindexCompany = async (user) => { const tenant = await tenants.get(user); const brain = await brains.get(user.id); const now = new Date().toISOString(); return safeIndex(user.id, [...brain.list({ status: "verified" }).filter((record) => (!record.validFrom || record.validFrom <= now) && (!record.validTo || record.validTo > now)).map(knowledgeDocument), ...tenant.catalog.map(catalogDocument)]); };
 const parseJsonObject = (value) => { const match = String(value ?? "").match(/\{[\s\S]*\}/); if (!match) throw new Error("SEO agent did not return structured JSON"); return JSON.parse(match[0]); };
 // Git-site connector (spec R7). The token lives only in the vault; nothing below echoes it.
 const siteFixes = new SiteFixService({ workflows, policy: workflows.policyEngine, audit, experiments: seoExperiments, validator: new SiteChangeValidator(), fetchLive: (url, { kind }) => kind === "text" ? websiteAuditor.fetchText(url) : websiteAuditor.fetchPage(url).then((page) => page.html).catch(() => null) });
@@ -512,6 +518,20 @@ async function handleRequest(req, res) {
       // The model follows the owner's AI mode; with no AI ready the Guide stays deterministic.
       guideProfileZones.set(user.id, (await tenants.get(user)).profile.timezone || undefined);
       return json(res, await guide.message(user.id, { text: input.text, route: input.route }, { generate: await generatorFor(user, "guide") }));
+    }
+    // Free built-in AI: the same one-time pinned download for answers and company search.
+    if (url.pathname === "/api/built-in-ai") {
+      const desktop = process.env.BUSINESSOS_DESKTOP_MODE === "1";
+      const status = async () => ({ ...(await builtInAi.status()), canChange: desktop });
+      if (req.method === "GET") return json(res, await status());
+      if (!desktop) return json(res, { error: "The built-in AI is shared by everyone on this server. Ask the administrator." }, 403);
+      if (req.method === "POST") {
+        if (!aiEngine.available) return json(res, { error: "The built-in AI is not included in this copy of BusinessOS." }, 409);
+        if (!(await status()).downloading) builtInAi.pull().then(async () => { audit.record({ action: "built-in-ai.installed", ownerId: user.id }); await reindexCompany(user); }).catch((error) => audit.record({ action: "built-in-ai.failed", ownerId: user.id, reason: error.message }));
+        return json(res, await status(), 202);
+      }
+      if (req.method === "DELETE") { await builtInAi.remove(); audit.record({ action: "built-in-ai.removed", ownerId: user.id }); return json(res, await status()); }
+      return json(res, { error: "Unsupported built-in AI action" }, 405);
     }
     // Free offline voice: one-time model download the browser then runs locally.
     // The voice model is one shared folder, so only the desktop owner may remove it; in
@@ -1215,7 +1235,7 @@ async function handleRequest(req, res) {
     if (reviseBrain && req.method === "POST") { const record = await (await brains.get(user.id)).reviseProcedure(reviseBrain[1], await body(req), { verifiedBy: user.name }); await safeIndex(user.id, [knowledgeDocument(record)]); try { await (await semantic.get(user.id)).remove(`brain:${reviseBrain[1]}`); } catch (error) { audit.record({ action: "semantic.remove-deferred", ownerId: user.id, reason: error.message }); } return json(res, record, 201); }
     const retireBrain = url.pathname.match(/^\/api\/brain\/([0-9a-f-]{36})\/retire$/i);
     if (retireBrain && req.method === "POST") { const record = await (await brains.get(user.id)).retire(retireBrain[1], { verifiedBy: user.name }); try { await (await semantic.get(user.id)).remove(`brain:${record.id}`); } catch (error) { audit.record({ action: "semantic.remove-deferred", ownerId: user.id, reason: error.message }); } return json(res, record); }
-    if (url.pathname === "/api/semantic/reindex" && req.method === "POST") { const tenant = await tenants.get(user); const brain = await brains.get(user.id); const now = new Date().toISOString(); const indexed = await safeIndex(user.id, [...brain.list({ status: "verified" }).filter((record) => (!record.validFrom || record.validFrom <= now) && (!record.validTo || record.validTo > now)).map(knowledgeDocument), ...tenant.catalog.map(catalogDocument)]); return json(res, { indexed: indexed.length }); }
+    if (url.pathname === "/api/semantic/reindex" && req.method === "POST") return json(res, { indexed: (await reindexCompany(user)).length });
     if (url.pathname === "/api/brain/resolve" && req.method === "POST") { const input = await body(req); return json(res, (await brains.get(user.id)).resolve(input.query, { limit: input.limit, types: input.types })); }
     if (url.pathname === "/api/brain/outcomes" && req.method === "POST") return json(res, await (await brains.get(user.id)).recordOutcome(await body(req)), 201);
     if (url.pathname === "/api/skills" && req.method === "POST") return json(res, await (await brains.get(user.id)).addSkill(await body(req)), 201);
@@ -1568,6 +1588,7 @@ socialPublishingTimer.unref();
 process.on("message", (message) => {
   if (message?.type !== "businessos.shutdown" || shuttingDown) return;
   shuttingDown = true;
+  aiEngine.close(); // also ends a running answer, so the window closes promptly
   clearInterval(backgroundTimer);
   clearInterval(whatsAppTimer);
   clearInterval(recurringTimer);

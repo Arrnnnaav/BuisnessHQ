@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, open, readFile, rename, rm, stat, statfs } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 
 // Free, offline speech-to-text for the voice assistant. The server downloads one pinned
@@ -20,6 +21,8 @@ export const VOICE_MODEL = {
   ],
 };
 
+// One pinned, fingerprint-checked model download. Files stream to disk, because the text
+// model is larger than the server could hold in memory, and an interrupted one continues.
 export class VoiceModelStore {
   constructor({ root, fetchImpl = fetch, model = VOICE_MODEL } = {}) {
     this.model = model;
@@ -27,6 +30,7 @@ export class VoiceModelStore {
     this.dir = resolve(this.root, ...model.id.split("/"));
     this.fetch = fetchImpl;
     this.pulling = null;
+    this.abort = null;
     this.progress = { bytes: 0, total: model.files.reduce((sum, [, size]) => sum + size, 0) };
     this.error = null;
   }
@@ -51,22 +55,62 @@ export class VoiceModelStore {
   }
 
   async #download() {
+    this.abort = new AbortController();
     this.progress = { bytes: 0, total: this.progress.total };
+    await mkdir(this.dir, { recursive: true });
+    let missing = 0;
+    for (const file of this.model.files) if (!await this.#present(file)) missing += file[1] - ((await stat(`${resolve(this.dir, file[0])}.part`).catch(() => null))?.size ?? 0);
+    const disk = await statfs(this.dir);
+    if (missing && disk.bavail * disk.bsize < missing + 500_000_000) throw new Error(`Not enough free disk space. Free up about ${Math.ceil((missing + 500_000_000) / 1e9)} GB and try again.`);
     for (const [name, size, sha256] of this.model.files) {
-      const target = resolve(this.dir, name);
       if (await this.#present([name, size])) { this.progress.bytes += size; continue; }
-      const response = await this.fetch(`https://huggingface.co/${this.model.id}/resolve/${this.model.revision}/${name}`, { signal: AbortSignal.timeout(15 * 60 * 1000) });
-      if (!response.ok) throw new Error(`Voice model download failed (${response.status}). Check your internet connection and try again.`);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length !== size || createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`Voice model file ${name} did not match its expected fingerprint. Nothing was installed from it.`);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(`${target}.part`, bytes);
-      await rename(`${target}.part`, target);
-      this.progress.bytes += size;
+      await this.#fetchFile(name, size, sha256);
     }
   }
 
-  async remove() { await rm(this.dir, { recursive: true, force: true }); this.progress.bytes = 0; }
+  async #fetchFile(name, size, sha256) {
+    const target = resolve(this.dir, name); const part = `${target}.part`;
+    await mkdir(dirname(target), { recursive: true });
+    let hash = createHash("sha256");
+    let have = (await stat(part).catch(() => null))?.size ?? 0;
+    if (have > size) have = 0;
+    if (have) for await (const chunk of createReadStream(part, { end: have - 1 })) hash.update(chunk);
+    const before = this.progress.bytes;
+    if (have < size) {
+      // A download may take hours on a slow line, so only silence ends it, not total time.
+      const stalled = new AbortController(); let timer;
+      const alive = () => { clearTimeout(timer); timer = setTimeout(() => stalled.abort(new Error("The download stopped responding. Try again; it continues where it stopped.")), 60_000); };
+      alive();
+      try {
+        const response = await this.fetch(`https://huggingface.co/${this.model.id}/resolve/${this.model.revision}/${name}`, { headers: have ? { range: `bytes=${have}-` } : {}, signal: AbortSignal.any([stalled.signal, this.abort.signal]) });
+        if (!response.ok) throw new Error(`Model download failed (${response.status}). Check your internet connection and try again.`);
+        if (have && response.status !== 206) { have = 0; hash = createHash("sha256"); }
+        const file = await open(part, have ? "a" : "w");
+        try {
+          for await (const chunk of response.body) {
+            alive(); have += chunk.length;
+            if (have > size) break;
+            hash.update(chunk); await file.appendFile(chunk);
+            this.progress.bytes = before + have;
+          }
+        } finally { await file.close(); }
+      } finally { clearTimeout(timer); }
+      if (have < size) throw new Error("The download stopped early. Try again; it continues where it stopped.");
+    }
+    if (have !== size || hash.digest("hex") !== sha256) {
+      await rm(part, { force: true });
+      throw new Error(`Model file ${name} did not match its expected fingerprint. Nothing was installed from it.`);
+    }
+    await rename(part, target);
+    this.progress.bytes = before + size;
+  }
+
+  // Also cancels a running download.
+  async remove() {
+    this.abort?.abort(new Error("Download cancelled."));
+    await this.pulling?.catch(() => {});
+    await rm(this.dir, { recursive: true, force: true }); this.progress.bytes = 0; this.error = null;
+  }
 
   // Read-only file access for the browser. Only listed files, only inside the model dir.
   async read(path) {

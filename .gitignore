@@ -36,3 +36,6 @@ plugins/pricing_agent/.venv/
 
 # Vendored upstream checkout with its own .git — not a submodule
 plugins/pricing_agent/vendor
+
+# AI engine downloaded by scripts/fetch-ai-engine.mjs
+/vendor/
