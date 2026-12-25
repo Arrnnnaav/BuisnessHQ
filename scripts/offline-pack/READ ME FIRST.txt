@@ -1,0 +1,34 @@
+BUSINESSOS - COMPLETE OFFLINE PACK
+
+This folder has everything: the app, its AI, company search and voice typing.
+The new computer does not need internet, Ollama or administrator rights.
+
+THE NEW COMPUTER NEEDS
+- Windows 11 (64-bit)
+- About 6 GB of free space on the C: drive
+- 8 GB of memory or more. A graphics card makes answers faster but is not required.
+
+INSTALL
+1. Copy this whole folder to the new computer, or open it from the USB drive.
+2. Double-click "Install BusinessOS".
+3. Wait a few minutes. BusinessOS opens by itself when it is ready.
+4. Create your owner account. Then open Settings, create a recovery code and
+   keep it somewhere safe, away from the computer.
+
+If Windows shows "Windows protected your PC", that is because the app is not
+signed yet. Choose "More info", then "Run anyway", only if you got this folder
+directly from the person who made it.
+
+BRING YOUR WORK FROM ANOTHER COMPUTER
+This pack does not contain any business data.
+1. On the old computer: Settings, create an encrypted backup (.bos file).
+2. On the new computer: choose "Restore from an encrypted backup" on the
+   sign-in screen.
+
+IF IT STOPS
+Run "Install BusinessOS" again. It keeps what is already copied.
+
+LICENSES
+Qwen3.5 4B and Qwen3-ASR 0.6B are by Alibaba Cloud (Apache License 2.0).
+EmbeddingGemma: Gemma is provided under and subject to the Gemma Terms of Use
+found at ai.google.dev/gemma/terms
