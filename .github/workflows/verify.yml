@@ -84,6 +84,10 @@ jobs:
       - run: node --test tests/desktop-archive-secrets.test.mjs
       - run: npm run test:desktop:package
       - run: npm run test:desktop:portable
+      - name: Install from an offline pack
+        run: node --test tests/offline-pack.test.mjs
+        env:
+          BUSINESSOS_TEST_REAL_INSTALL: '1'
       - run: npm run test:desktop:package
         env:
           BUSINESSOS_PACKAGE_TEST_EXPERIMENTAL_SYNC: '1'

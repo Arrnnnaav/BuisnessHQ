@@ -20,6 +20,10 @@ The word "portable" describes the executable, not the workspace. Owner data rema
 
 Copy `BusinessOS Setup 0.1.5.exe`, `desktop-build.json` and this guide. Double-click the setup file. It installs for the current Windows user and creates the normal application shortcuts. Ordinary uninstall is configured to preserve the workspace; still create an encrypted backup before uninstalling or upgrading.
 
+### Complete offline pack
+
+`node scripts/make-offline-pack.mjs` puts the setup file, the AI, search and voice models and a double-click install file in one folder of about 4.3 GB. Run it after `npm run build:desktop`. On the other laptop, open the folder and double-click `Install BusinessOS`. It needs no internet. Everything is checked against its SHA-256 while installing.
+
 ## Verify the copied file
 
 Open PowerShell in the copied folder:
